@@ -98,9 +98,30 @@ export function her(p) {
   return hers.get(p.slug);
 }
 
+const clips = new Map();
+/** A real clip, ready to be drawn. */
+export function clip(src) {
+  if (!clips.has(src)) {
+    clips.set(src, new Promise((ok, no) => {
+      const v = document.createElement('video');
+      v.muted = v.playsInline = v.loop = true;
+      v.preload = 'auto';
+      v.oncanplay = () => ok(v);
+      v.onerror = () => no(new Error(`clip missing: ${src}`));
+      v.src = src;
+    }));
+  }
+  return clips.get(src);
+}
+/** A real photo in place of a cut-out: drawn as a photo, not set onto the ground. */
+export async function realCut(src) {
+  const c = await image(src);
+  return { c, W: c.naturalWidth, H: c.naturalHeight, photo: true, top: false };
+}
+
 /** Draws `img` to cover a box. focus: the point to keep in view; zoom; shift in parts of the box. */
 export function cover(g, img, x, y, w, h, { focus = [0.5, 0.5], zoom = 1, shift = [0, 0] } = {}) {
-  const { dx, dy, dw, dh } = coverRect(img.naturalWidth ?? img.width, img.naturalHeight ?? img.height, w, h, { focus, zoom, shift });
+  const { dx, dy, dw, dh } = coverRect(img.videoWidth ?? img.naturalWidth ?? img.width, img.videoHeight ?? img.naturalHeight ?? img.height, w, h, { focus, zoom, shift });
   g.save();
   g.beginPath();
   g.rect(x, y, w, h);
@@ -168,8 +189,12 @@ export function place(g, piece, x, y, w, h, { alpha = 1, scale = 1, rot = 0, ali
   const dw = piece.W * s, dh = piece.H * s;
   const cy = align === 'bottom' ? y + h - dh / 2 : align === 'top' ? y + dh / 2 : y + h / 2;
   g.save();
-  g.globalCompositeOperation = 'multiply';
   g.globalAlpha = alpha;
+  if (piece.photo) {
+    g.beginPath();
+    g.roundRect(x + w / 2 - dw / 2, cy - dh / 2, dw, dh, Math.min(dw, dh) * 0.06);
+    g.clip();
+  } else g.globalCompositeOperation = 'multiply';
   g.translate(x + w / 2, cy);
   g.rotate(rot);
   g.imageSmoothingQuality = 'high';

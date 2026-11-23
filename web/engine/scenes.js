@@ -2,56 +2,25 @@
 import { inr, photo } from '../shared/data.js';
 import { dayMonthLong } from '../shared/dates.js';
 import { herView } from './frame.js';
-import { C, SANS, SERIF, THEME, clamp, cover, cut, dark, ease, fit, her, image, inOut, lerp, line, place, round, sans, say, serif, spread } from './draw.js';
-
-const SAFE = {
-  post: { t: 92, b: 92, x: 84 }, story: { t: 250, b: 290, x: 90 }, reel: { t: 270, b: 430, x: 90 },
-  'ad-square': { t: 78, b: 78, x: 76 }, 'ad-feed': { t: 92, b: 92, x: 84 }, 'ad-tall': { t: 280, b: 420, x: 90 },
-};
+import { SAFE, arrow, bg, drift, mark, prog, title } from './parts.js';
+import { M, canMove } from './motion.js';
+import { C, SANS, SERIF, THEME, clamp, clip, cover, cut, dark, ease, fit, her, image, inOut, lerp, line, place, realCut, round, sans, say, serif, spread } from './draw.js';
 
 /** Loads what a scene needs, so drawing itself never waits. */
 export async function prepare(s, d) {
   const out = {};
   const slugs = [...new Set([s.slug, s.a, s.b, ...(s.pieces ?? [])].filter(Boolean))];
+  const real = slugs.filter((x) => d.real?.[x]?.length);
+  out.real = real.length ? Object.fromEntries(await Promise.all(real.map(async (x) => [x, await Promise.all(d.real[x].map(async (m) => ({ clip: m.clip, el: m.clip ? await clip(m.src) : await image(m.src) })))]))) : null;
+  const still = (x) => d.real[x].find((m) => !m.clip)?.src ?? d.real[x][0].poster;
   if (['title', 'piece', 'versus', 'grid', 'note', 'date', 'guess', 'look', 'box'].includes(s.scene)) {
-    out.cuts = Object.fromEntries(await Promise.all(slugs.map(async (x) => [x, await cut(d.piece(x))])));
+    out.cuts = Object.fromEntries(await Promise.all(slugs.map(async (x) => [x, real.includes(x) ? await realCut(still(x)) : await cut(d.piece(x))])));
   }
-  if (s.scene === 'photo' || s.scene === 'turn') out.photo = await image(s.src ?? (s.photo === 'styled' ? photo.styled(s.slug) : photo.detail(s.slug)));
+  out.own = real.includes(s.slug) && !s.src;
+  if (s.scene === 'photo' || s.scene === 'turn') out.photo = await image(out.own ? still(s.slug) : s.src ?? (s.photo === 'styled' ? photo.styled(s.slug) : photo.detail(s.slug)));
   if (s.scene === 'her') out.her = await her(d.piece(s.slug));
   return out;
 }
-
-const bg = (g, e, th) => {
-  g.fillStyle = th.bg;
-  g.fillRect(0, 0, e.w, e.h);
-};
-const mark = (g, e, color, alpha = 1) => line(g, 'WINNIEE', serif(600), 34 * e.u, e.s.x, e.s.t + 24 * e.u, { color, spacing: 11 * e.u, alpha });
-const arrow = (g, e, color) => {
-  const x = e.w - e.s.x, y = e.h - e.s.b - 4 * e.u, l = 74 * e.u;
-  g.save();
-  g.strokeStyle = color;
-  g.lineWidth = 3 * e.u;
-  g.lineCap = 'round';
-  g.beginPath();
-  g.moveTo(x - l, y);
-  g.lineTo(x, y);
-  g.moveTo(x - 16 * e.u, y - 13 * e.u);
-  g.lineTo(x, y);
-  g.lineTo(x - 16 * e.u, y + 13 * e.u);
-  g.stroke();
-  g.restore();
-};
-/** Progress of something that starts at `at` seconds and lasts `len`; finished in a still. */
-const prog = (e, at, len = 0.55) => (e.still ? 1 : ease((e.t - at) / len));
-/** Slow drift through a shot, 0 → 1; the middle in a still. */
-const drift = (e) => (e.still ? 0.5 : clamp(e.t / e.dur));
-
-const title = (g, e, text, { size, maxLines = 3, maxH, color, y, w, x, weight = 600 }) => {
-  const font = serif(weight);
-  const f = fit(g, text, { font, size: size * e.u, min: 48 * e.u, maxW: w ?? e.w - e.s.x * 2, maxH, maxLines, lead: 0.98 });
-  const first = e.first || e.still;
-  return { f, font, draw: (yy = y) => say(g, f, font, x ?? e.s.x, yy, { color, spacing: -f.size * 0.012, reveal: first ? 1 : clamp(prog(e, 0.05, 0.7)) * 1.0001 }) };
-};
 
 const S = {};
 
@@ -107,10 +76,10 @@ S.photo = (g, s, e) => {
   const d0 = drift(e);
   const tall = e.h / e.w > 1.5;
   // A pendant's chain runs up out of its photo, so its words go below; everything else has them above.
-  const below = s.text && !s.src && s.photo === 'detail' && e.d.piece(s.slug)?.bounds?.top;
+  const below = s.text && !s.src && !e.a.own && s.photo === 'detail' && e.d.piece(s.slug)?.bounds?.top;
   const z = 1 + (e.still ? 0.02 : 0.02 + d0 * 0.07);
   // An anklet's close-up fills its photo, so its words get a panel.
-  if (s.text && !s.src && s.photo === 'detail' && e.d.piece(s.slug)?.category === 'anklets') {
+  if (s.text && !s.src && !e.a.own && s.photo === 'detail' && e.d.piece(s.slug)?.category === 'anklets') {
     const subH = s.sub ? 78 * e.u : 0;
     const f = fit(g, s.text, { font: serif(600), size: 112 * e.u, min: 54 * e.u, maxW: e.w - e.s.x * 2 - (s.swipe ? 60 * e.u : 0), maxLines: 3, maxH: e.h * 0.2, lead: 1 });
     const y = e.h - e.s.b - f.h - subH;
@@ -121,7 +90,20 @@ S.photo = (g, s, e) => {
     if (s.swipe) arrow(g, e, C.parchment);
     return;
   }
-  if (s.photo === 'detail' && !s.src) spread(g, e.a.photo, e.w, e.h, { zoom: z, cy: !s.text ? (s.sub && tall ? 0.4 : 0.5) : below ? (tall ? 0.36 : 0.4) : tall ? 0.56 : 0.63 });
+  // A real photo keeps clear of its headline.
+  if (e.a.own && s.text) {
+    const th = THEME.champagne;
+    bg(g, e, th);
+    if (e.first) mark(g, e, th.accent);
+    const t = title(g, e, s.text, { size: 124, maxH: e.h * (tall ? 0.22 : 0.23), color: th.fg });
+    const y = Math.round(t.draw(e.s.t + (e.first ? 88 : 10) * e.u) + 50 * e.u);
+    const end = Math.round(e.h - (s.sub || s.sticker ? (tall ? e.s.b * 0.75 : 0) + (s.sub ? 130 * e.u : 0) : 0));
+    cover(g, e.a.photo, 0, y, e.w, end - y, { zoom: z });
+    if (s.sub) line(g, s.sub, sans(500), 44 * e.u, e.s.x, end + 82 * e.u, { color: th.fg, maxW: e.w - e.s.x * 2 });
+    if (s.swipe) arrow(g, e, C.parchment);
+    return;
+  }
+  if (s.photo === 'detail' && !s.src && !e.a.own) spread(g, e.a.photo, e.w, e.h, { zoom: z, cy: !s.text ? (s.sub && tall ? 0.4 : 0.5) : below ? (tall ? 0.36 : 0.4) : tall ? 0.56 : 0.63 });
   else cover(g, e.a.photo, 0, 0, e.w, e.h, { zoom: z + 0.03 });
   const key = `${s.slug}${s.photo}${s.src ?? ''}`;
   const isDark = dark(e.a.photo, key, [0, 0, 1, 0.3]);
@@ -141,8 +123,7 @@ S.photo = (g, s, e) => {
 };
 
 S.turn = (g, s, e) => {
-  if (e.frame) cover(g, e.frame, 0, 0, e.w, e.h);
-  else spread(g, e.a.photo, e.w, e.h, { zoom: 1.04 + drift(e) * 0.1, cy: e.d.piece(s.slug)?.bounds?.top ? 0.36 : 0.54 });
+  spread(g, e.a.photo, e.w, e.h, { zoom: 1.04 + drift(e) * 0.1, cy: e.d.piece(s.slug)?.bounds?.top ? 0.36 : 0.54 });
   if (s.text) {
     const t = title(g, e, s.text, { size: 132, maxH: e.h * 0.22, color: C.charcoal });
     t.draw(e.d.piece(s.slug)?.bounds?.top ? e.h - e.s.b - t.f.h : e.s.t + (e.first ? 88 : 10) * e.u);
@@ -446,7 +427,7 @@ S.look = (g, s, e) => {
     if (k <= 0) return;
     place(g, e.a.cuts[slug], box.x + x * box.w + 16 * e.u, box.y + yy * box.h + (1 - k) * 60 * e.u, w * box.w - 32 * e.u, h * box.h - 12 * e.u, { alpha: clamp(k), scale: 0.96 + 0.04 * k });
   });
-  line(g, s.sub, sans(500), 46 * e.u, e.s.x, bottom - 6 * e.u, { color: th.accent, alpha: s.build ? prog(e, Math.max(0, e.dur - 1.3)) : 1 });
+  if (s.sub) line(g, s.sub, sans(500), 46 * e.u, e.s.x, bottom - 6 * e.u, { color: th.accent, alpha: s.build ? prog(e, Math.max(0, e.dur - 1.3)) : 1 });
   if (s.swipe) arrow(g, e, th.accent);
 };
 
@@ -507,7 +488,7 @@ export function draw(g, s, o) {
   g.globalAlpha = 1;
   g.globalCompositeOperation = 'source-over';
   g.textBaseline = 'alphabetic';
-  (S[s.scene] ?? S.end)(g, s, e);
+  ((e.kind === 'reel' && !e.still && canMove(s, e) ? M[s.scene] : S[s.scene]) ?? S.end)(g, s, e);
   g.restore();
 }
 const scaleSafe = (s, u) => ({ t: s.t * u, b: s.b * u, x: s.x * u });

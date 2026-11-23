@@ -96,6 +96,7 @@ a.btn { color: inherit; text-decoration: none; }
 .day .n em { font-style: normal; color: var(--forest); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .day .its { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; align-items: start; }
 .it { position: relative; border-radius: 7px; overflow: hidden; cursor: grab; display: block; width: 100%; background: var(--sage); }
+.it img { width: 100%; display: block; aspect-ratio: 4/5; object-fit: cover; object-position: center 30%; }
 .it canvas { width: 100%; display: block; aspect-ratio: 4/5; object-fit: cover; object-position: center 30%; border-radius: 0; }
 .it .st { position: absolute; left: 4px; top: 4px; width: 9px; height: 9px; border-radius: 9px; background: #fff; border: 1.5px solid #8a8375; }
 .it.approved .st { background: #3f8f6a; border-color: #3f8f6a; }
@@ -112,7 +113,7 @@ a.btn { color: inherit; text-decoration: none; }
 .phone .bio { white-space: pre-line; font-size: 14px; padding: 0 20px 16px; }
 .phone .g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; }
 .phone .g .it { border-radius: 0; }
-.phone .g .it canvas { aspect-ratio: 3/4; }
+.phone .g .it canvas, .phone .g .it img { aspect-ratio: 3/4; }
 
 /* Make */
 .fmt { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 16px; }
@@ -161,6 +162,20 @@ details.pk[open] > summary { margin-bottom: 8px; }
 .shots img { width: 100%; border-radius: 10px; display: block; }
 .shots .row { position: absolute; right: 6px; bottom: 6px; gap: 5px; }
 .shots .btn { height: 32px; width: 32px; padding: 0; background: rgba(255, 253, 248, 0.92); }
+
+/* Pieces */
+.pcs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 18px; align-items: start; }
+.pc { padding: 14px; display: grid; gap: 12px; }
+.pc.drop { border-color: var(--forest); background: var(--sage); }
+.pc > .pic { aspect-ratio: 1; object-fit: cover; }
+.pc .row b { font-weight: 500; flex: 1; }
+.own { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.own > div { position: relative; }
+.own img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; }
+.own button { position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 24px; background: rgba(255, 253, 248, 0.92); display: grid; place-items: center; }
+.own button svg { width: 14px; height: 14px; }
+.own .k { position: absolute; left: 3px; bottom: 3px; color: #fff; background: rgba(23, 61, 53, 0.85); border-radius: 5px; padding: 1px 3px; line-height: 0; }
+.own .k svg { width: 12px; height: 12px; }
 
 /* Ads */
 .adlist { display: grid; gap: 18px; }

@@ -181,7 +181,7 @@ add({
   scenes: (it, t, d, ctx, kind) => {
     const ps = d.look(it.params.look).pieces.map(d.piece);
     const all = { scene: 'look', theme: theme(it), text: t.title, sub: t.sub, pieces: ps.map((p) => p.slug) };
-    if (kind === 'reel') return [{ ...all, build: true, beats: ps.length * 2 + 4 }, ...ps.slice(0, 3).map((p, i) => pieceScene(p, { theme: theme(it, i + 1), beats: 3 })), { ...endScene(ctx), beats: 4 }];
+    if (kind === 'reel') return [{ ...all, build: true, beats: ps.length + 4 }, ...ps.slice(0, 3).map((p, i) => pieceScene(p, { theme: theme(it, i + 1), beats: 3 })), { ...endScene(ctx), beats: 4 }];
     return [{ ...all, swipe: true }, ...ps.map((p, i) => pieceScene(p, { theme: theme(it, i + 1) }))];
   },
   caption: (it, t, d, ctx) => { const l = d.look(it.params.look); return lines(`${t.title} ${l.pieces.length} pieces, ${inr(l.total)} together.`, '', l.pieces.map((s) => `• ${priced(d.piece(s))}`), '', cta(ctx, 'Which one first?'), '', tags('#JewelleryLook', '#GiftsForHer')); },
@@ -336,7 +336,8 @@ add({
   scenes: (it, t, d, ctx) => {
     const ps = it.params.slugs.map(d.piece).filter(Boolean).slice(0, 3);
     return [
-      { scene: 'chat', text: t.title, messages: [{ me: true, text: t.one }, { text: t.two }, { me: true, text: t.three }, { text: t.four }, { me: true, text: t.five }, { text: t.six }], beats: 11 },
+      { scene: 'chat', text: t.title, messages: [{ me: true, text: t.one }, { text: t.two }, { me: true, text: t.three }, { text: t.four }, { me: true, text: t.five }], beats: 7 },
+      { scene: 'look', theme: theme(it), text: t.six, pieces: ps.map((p) => p.slug), beats: 4 },
       ...ps.map((p, i) => pieceScene(p, { theme: theme(it, i), n: i + 1, beats: 3 })), { ...endScene(ctx), beats: 4 },
     ];
   },

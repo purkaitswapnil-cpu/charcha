@@ -1,6 +1,7 @@
 .env
 out/
 data/*.json
+data/real/
 !data/winniee.json
 node_modules/
 *.log

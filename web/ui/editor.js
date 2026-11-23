@@ -228,7 +228,7 @@ export function openEditor(id) {
           : btn('Approve', 'check', () => setStatus('approved'), 'go', { disabled: bad }),
       it.kind === 'reel' && !it.ready ? make : null,
       btn('Phone', 'phone', async (e) => { const el = e.currentTarget; await send(); toPhone([id], el); }, '', { disabled: bad }),
-      on.publish && it.status !== 'posted' ? btn('Post now', 'send', async (e) => { const el = e.currentTarget; await send(); if (confirm('Post this to Instagram now?')) { const r = await tryIt(() => post('publish', { id }), el); if (r) { it = r; toast('Posted'); paintFoot(); paintBody(); } } }, '', { disabled: bad }) : null,
+      on.publish && it.status !== 'posted' ? btn('Post now', 'send', async (e) => { const el = e.currentTarget; await send(); if (confirm('Post this to Instagram now?')) { const r = await tryIt(() => post('publish', { id }), el); if (r) { it = r; toast('Posted'); paintFoot(); paintBody(); } } }, '', { disabled: bad || it.dummy, title: it.dummy ? 'Placeholder pieces can’t be posted' : null }) : null,
       it.status !== 'posted' ? btn('Posted', null, () => setStatus('posted'), '', { title: 'I posted it myself' }) : null,
     ].filter(Boolean));
   };

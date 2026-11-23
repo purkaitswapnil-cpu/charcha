@@ -107,7 +107,7 @@ What I changed: reels are in the mix from the start, because here they cost noth
 | 1 | Brand from your own files (pieces, hooks, campaigns, rules) | Free | Built |
 | 2 | Month of ideas in one tap, with grid preview | Free | Built |
 | 3 | Posts, carousels, stories (16 formats) | Free | Built |
-| 4 | Reels with your own music, made on this laptop (about a minute each) | Free | Built |
+| 4 | Reels with your own music, made on this laptop (under a minute each, live 3D) | Free | Built |
 | 5 | Photoshoots from your 3D models | Free | Built |
 | 6 | Ad packs: pictures, text within Meta's limits, tagged links | Free (Meta charges to run ads) | Built |
 | 7 | Replies to pasted DMs, with true prices and dates | Free | Built |

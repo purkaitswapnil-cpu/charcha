@@ -7,7 +7,7 @@ import { app, btn, call, copy, drawInto, h, icon, post, save, seg, spec, start, 
 import { KIND, openEditor, statusChip, toPhone, when } from './editor.js';
 
 const main = document.getElementById('view');
-const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
+const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['pieces', 'Pieces'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
 const top = (title, ...right) => h('header', { class: 'top' }, h('h1', {}, title), ...right);
 const S = () => app.state.settings;
 const good = (it) => !it.problems.some((p) => p.stop);
@@ -41,6 +41,7 @@ function today() {
   const left = week.filter((i) => !i.ready);
   return [
     top(`${weekdayName(t, 'long')}, ${dayMonth(t)}`,
+      week.some((i) => i.dummy) ? btn('Placeholder pieces', 'pieces', () => app.go('pieces')) : null,
       left.length ? btn(`Make the week · ${left.length}`, 'spark', () => { post('make-week'); toast('Making the week…'); }) : null,
       week.some((i) => i.status === 'idea') ? btn('Approve the week', 'check', (e) => tryIt(async () => { for (const i of week.filter((x) => x.status === 'idea')) await post('item', { id: i.id, patch: { status: 'approved' } }); }, e.currentTarget), 'go') : null),
     ...days.map((day) => h('section', { style: 'margin-bottom:34px' }, h('h2', { style: 'margin-bottom:12px' }, day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : `${weekdayName(day, 'long')} ${dayMonth(day)}`), h('div', { class: 'today' }, items.filter((i) => i.date === day && i.status !== 'skipped').map(card)))),
@@ -82,7 +83,7 @@ const month = { from: null, mode: 'cal' };
 const monday = (iso) => addDays(iso, -((weekday(iso) + 6) % 7));
 function tile(it, w = 130) {
   return h('button', { class: `it ${it.status} ${good(it) ? '' : 'bad'}`, title: `${it.time} ${it.name}`, 'aria-label': `${when(it)} ${it.name}`, draggable: it.status !== 'posted', ondragstart: (e) => e.dataTransfer.setData('text/plain', it.id), onclick: () => openEditor(it.id) },
-    thumb(() => spec(it), w, ''), h('span', { class: 'st' }), h('span', { class: 'k' }, icon(it.kind)));
+    it.kind === 'reel' && it.ready ? h('img', { src: fileOf(it, 'cover.jpg'), alt: '', loading: 'lazy' }) : thumb(() => spec(it), w, ''), h('span', { class: 'st' }), h('span', { class: 'k' }, icon(it.kind)));
 }
 function monthView() {
   const t = app.state.today;
@@ -180,6 +181,37 @@ function studio() {
   ];
 }
 
+/* ------------------------------ pieces ------------------------------ */
+
+/** Each piece: its 3D stand-in, until real photos or clips are dropped on it. */
+function pieces() {
+  const real = app.d.real ?? {};
+  const reload = async () => { await start(); app.draw(); };
+  const send = async (slug, files) => {
+    for (const f of files) {
+      toast('Adding…');
+      await tryIt(async () => {
+        const r = await fetch(`/api/real?slug=${encodeURIComponent(slug)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
+        if (!r.ok) throw new Error((await r.json()).error);
+      });
+    }
+    await reload();
+  };
+  const card = (p) => {
+    const list = real[p.slug] ?? [];
+    const pick = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*', hidden: true, onchange: (e) => send(p.slug, [...e.target.files]) });
+    const el = h('article', { class: 'card pc',
+      ondragover: (e) => { e.preventDefault(); el.classList.add('drop'); }, ondragleave: () => el.classList.remove('drop'),
+      ondrop: (e) => { e.preventDefault(); el.classList.remove('drop'); send(p.slug, [...e.dataTransfer.files]); } },
+    h('img', { class: 'pic', src: list[0] ? (list[0].clip ? list[0].poster : list[0].src) : photo.thumb(p.slug), alt: p.name, loading: 'lazy' }),
+    h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: list.length ? 'chip ok' : 'chip' }, list.length ? `Real · ${list.length}` : 'Placeholder')),
+    list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : null, h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
+    btn('Add photos or clips', 'make', () => pick.click()), pick);
+    return el;
+  };
+  return [top('Pieces'), h('div', { class: 'pcs' }, app.d.live.map(card))];
+}
+
 /* ------------------------------ ads ------------------------------ */
 
 const AD = { data: null, at: 0, focus: {} };
@@ -260,7 +292,7 @@ function setup() {
 
 /* ------------------------------ app ------------------------------ */
 
-const DRAW = { today, gallery, month: monthView, make, studio, ads: adsView, replies, setup };
+const DRAW = { today, gallery, month: monthView, make, studio, pieces, ads: adsView, replies, setup };
 app.draw = () => {
   document.getElementById('rail').replaceChildren(...VIEWS.flatMap(([k, l], i) => [i === VIEWS.length - 1 ? h('div', { class: 'sp' }) : null, h('button', { class: app.view === k ? 'on' : '', 'aria-current': app.view === k ? 'page' : null, onclick: () => app.go(k) }, icon(k), l)]).filter(Boolean));
   main.replaceChildren(...DRAW[app.view]().filter(Boolean));
@@ -273,7 +305,7 @@ app.go = (v) => {
 };
 app.refresh = async () => {
   app.state = await call('GET', 'state');
-  if (!document.getElementById('sheet').open && !['studio', 'replies'].includes(app.view) && ![...document.querySelectorAll('main video')].some((v) => !v.paused) && !(app.view === 'ads' && document.activeElement?.closest?.('.ad')) && !document.activeElement?.matches?.('main input, main textarea')) {
+  if (!document.getElementById('sheet').open && !['studio', 'replies', 'pieces'].includes(app.view) && ![...document.querySelectorAll('main video')].some((v) => !v.paused) && !(app.view === 'ads' && document.activeElement?.closest?.('.ad')) && !document.activeElement?.matches?.('main input, main textarea')) {
     const y = scrollY;
     app.draw();
     scrollTo(0, y);

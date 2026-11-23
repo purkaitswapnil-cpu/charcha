@@ -1,6 +1,8 @@
 // Charcha's server: this laptop only. Serves the app, keeps the plan, makes files, publishes when asked.
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import { once } from 'node:events';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { DATA, OUT, PORT, WEB, WINNIEE, borrow, ffmpeg, hasWinniee, soundfont } from './lib/paths.mjs';
@@ -13,6 +15,7 @@ import * as phone from './lib/phone.mjs';
 import * as ig from './lib/instagram.mjs';
 import { reply } from './lib/replies.mjs';
 import { zip } from './lib/zip.mjs';
+import * as real from './lib/real.mjs';
 import { index, knownPrices } from './web/shared/data.js';
 import { addDays, daysBetween, minutesNow, toMinutes, today } from './web/shared/dates.js';
 import { build, create, format } from './web/shared/formats.js';
@@ -25,7 +28,8 @@ if (!first.data) {
   console.error(`Charcha can’t find the Winniee site at ${WINNIEE}. Set WINNIEE_DIR in .env.`);
   process.exit(1);
 }
-let d = index(first.data);
+const withReal = (data) => index({ ...data, real: real.list() });
+let d = withReal(first.data);
 let prices = knownPrices(d);
 let items = load('plan', []);
 const settings = () => {
@@ -47,7 +51,7 @@ const busy = new Map();
 
 const view = (it, s) => {
   const spec = build(it, d, s);
-  return { ...it, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null };
+  return { ...it, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), dummy: real.dummy(spec, d.real), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null };
 };
 function state() {
   const s = settings();
@@ -109,6 +113,7 @@ async function publish(id) {
   if (it.status === 'posted') throw new Error('Already posted');
   const bad = stops(problems(it, d, s, prices));
   if (bad.length) throw new Error(bad[0].say);
+  if (real.dummy(build(it, d, s), d.real)) throw new Error('Placeholder pieces can’t be posted');
   if (!ig.canPublish()) throw new Error('Instagram isn’t connected');
   await make(id);
   const files = it.made.files;
@@ -131,7 +136,7 @@ async function tick() {
     if (late < 0 || late > LATE) continue;
     // Autopilot posts ideas too; otherwise only what the owner approved.
     if (s.mode !== 'auto' && it.status !== 'approved') continue;
-    if (stops(problems(it, d, s, prices)).length) continue;
+    if (stops(problems(it, d, s, prices)).length || real.dummy(build(it, d, s), d.real)) continue;
     try {
       if (s.mode === 'auto' && ig.canPublish()) await publish(it.id);
       else if (phone.hasTelegram()) {
@@ -163,10 +168,10 @@ const EDITABLE = ['date', 'time', 'kind', 'format', 'params', 'texts', 'caption'
 
 const API = {
   'GET state': () => state(),
-  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data) }),
+  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real }),
   'POST sync': async () => {
     const r = await sync();
-    if (r.data) { d = index(r.data); prices = knownPrices(d); }
+    if (r.data) { d = withReal(r.data); prices = knownPrices(d); }
     tell({ type: 'state' });
     return { fresh: r.fresh, error: r.error };
   },
@@ -272,6 +277,12 @@ const API = {
     fs.writeFileSync(path.join(shotsDir, name), jpg);
     return { name, shots: listShots() };
   },
+  'POST real-delete': (b) => {
+    real.remove(b.slug, b.src);
+    d.real = real.list();
+    tell({ type: 'state' });
+    return d.real;
+  },
   'GET shots': () => listShots(),
   'POST shot-delete': (b) => { fs.rmSync(path.join(shotsDir, path.basename(b.name)), { force: true }); return listShots(); },
   'POST zip': async (b) => {
@@ -294,7 +305,7 @@ const API = {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/', WEB],
 ];
 function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);
@@ -315,6 +326,32 @@ function serveFile(url, req, res) {
   fs.createReadStream(file).pipe(res);
 }
 
+/** A real photo or clip of a piece, sent as it is. */
+async function takeReal(url, req, res) {
+  const slug = url.searchParams.get('slug') ?? '', name = path.basename(url.searchParams.get('name') ?? '');
+  const tmp = path.join(os.tmpdir(), `charcha-${process.pid}-${Date.now().toString(36)}${path.extname(name)}`);
+  const say = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+  try {
+    if (!d.piece(slug)) throw new Error('Which piece?');
+    let n = 0;
+    const out = fs.createWriteStream(tmp);
+    for await (const c of req) {
+      if ((n += c.length) > 400e6) throw new Error('Too big');
+      if (!out.write(c)) await once(out, 'drain');
+    }
+    out.end();
+    await once(out, 'close');
+    await real.add(slug, tmp, name);
+    d.real = real.list();
+    tell({ type: 'state' });
+    say(200, d.real);
+  } catch (e) {
+    say(400, { error: e.message });
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
 const server = http.createServer(async (req, res) => {
   // Only this laptop's own browser: no other site may call in.
@@ -331,6 +368,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res);
+  if (req.method === 'POST' && url.pathname === '/api/real') return takeReal(url, req, res);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();
   try {
