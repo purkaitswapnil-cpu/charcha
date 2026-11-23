@@ -81,6 +81,13 @@ test('ads fit Meta’s limits, for every piece, person and budget', () => {
   }
 });
 
+test('a line about flowers only goes with a piece that has them', () => {
+  for (const p of d.live) d.gifting.notes.forEach((n, note) => {
+    const it = create({ id: 'c', date: '2026-12-10', time: '10:00', kind: 'reel', formatId: 'card', d, settings: closed, params: { note, slug: p.slug } });
+    if (/flower/i.test(build(it, d, closed).texts.note)) assert.ok(p.styles.includes('botanical'), p.slug);
+  });
+});
+
 test('Christmas is counted down', () => {
   assert.ok(month.some((it) => it.format === 'date' && it.params.day === '2026-12-25'));
 });

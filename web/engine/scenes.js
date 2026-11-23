@@ -121,7 +121,7 @@ S.photo = (g, s, e) => {
     if (s.swipe) arrow(g, e, C.parchment);
     return;
   }
-  if (s.photo === 'detail' && !s.src) spread(g, e.a.photo, e.w, e.h, { zoom: z, cy: !s.text ? 0.5 : below ? (tall ? 0.36 : 0.4) : tall ? 0.56 : 0.63 });
+  if (s.photo === 'detail' && !s.src) spread(g, e.a.photo, e.w, e.h, { zoom: z, cy: !s.text ? (s.sub && tall ? 0.4 : 0.5) : below ? (tall ? 0.36 : 0.4) : tall ? 0.56 : 0.63 });
   else cover(g, e.a.photo, 0, 0, e.w, e.h, { zoom: z + 0.03 });
   const key = `${s.slug}${s.photo}${s.src ?? ''}`;
   const isDark = dark(e.a.photo, key, [0, 0, 1, 0.3]);

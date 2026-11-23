@@ -11,7 +11,7 @@ Double-click **Start Charcha.cmd**. It opens http://localhost:4848. Keep the bla
 1. **Month → Fill 30 days.** Ideas appear for every day: reels, posts, stories.
 2. **Today → Make the week.** Pictures and reels are made for the next seven days (about a minute a reel).
 3. Open any post to change the piece, words, photo, music, caption, date. **Approve** it.
-4. **Phone** shows a QR code: scan it on the same Wi-Fi, save the file, copy the caption, post. Tap **Posted**.
+4. **Phone** shows a QR code: scan it on the same Wi-Fi, save the file, copy the caption, post. Tap **Posted**. If the phone can't open it, Windows is blocking it: use **Save file**, or connect Telegram (below).
 
 New account first: **Month → Profile → Make the first nine**, and copy the bio.
 
@@ -47,3 +47,7 @@ The laptop must be on and Charcha open at posting time. Anything more than three
 It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. One drawing engine (`web/engine`) makes the preview and the final file, so what you approve is what you get. Plans are in `data/`, files in `out/`.
 
 `npm test` runs the checks. `docs/findings.md` says how Scalio works, which GitHub projects matter, and what was left out.
+
+## Screens
+
+![Month](docs/screens/2-month.jpg)

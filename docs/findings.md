@@ -104,15 +104,15 @@ What I changed: reels are in the mix from the start, because here they cost noth
 
 | # | Feature | Cost | Status |
 | --- | --- | --- | --- |
-| 1 | Brand from your own files (pieces, hooks, campaigns, rules) | Free | — |
-| 2 | Month of ideas in one tap, with grid preview | Free | — |
-| 3 | Posts, carousels, stories | Free | — |
-| 4 | Reels with your own music, made on this laptop | Free | — |
-| 5 | Photoshoots from your 3D models | Free | — |
-| 6 | Ad packs: pictures, text within Meta's limits, tagged links | Free (Meta charges to run ads) | — |
-| 7 | Replies to pasted DMs, with true prices and dates | Free | — |
-| 8 | Send to phone | Free | — |
-| 9 | Publish and autopilot through Meta's official API | Free | — |
+| 1 | Brand from your own files (pieces, hooks, campaigns, rules) | Free | Built |
+| 2 | Month of ideas in one tap, with grid preview | Free | Built |
+| 3 | Posts, carousels, stories (16 formats) | Free | Built |
+| 4 | Reels with your own music, made on this laptop (about a minute each) | Free | Built |
+| 5 | Photoshoots from your 3D models | Free | Built |
+| 6 | Ad packs: pictures, text within Meta's limits, tagged links | Free (Meta charges to run ads) | Built |
+| 7 | Replies to pasted DMs, with true prices and dates | Free | Built |
+| 8 | Send to phone | Free | Built; Telegram needs your bot |
+| 9 | Publish and autopilot through Meta's official API | Free | Built, off until your keys; tested only against a stand-in |
 | 10 | Comments and DMs inside the app | Free | Next |
 | 11 | Results that steer the plan | Free | Next |
 | 12 | AI backgrounds behind the real product (AI Horde) | Free, slow | Next |

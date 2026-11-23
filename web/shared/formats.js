@@ -231,7 +231,9 @@ add({
   start: (seed, d, ctx) => ({ note: pickBy(d.gifting.notes.map((n, i) => ({ n, i })).filter((x) => x.n.occasion !== 'Rakhi'), seed).i, slug: ctx.freshest(seed) }),
   texts: (it, d) => {
     const n = d.gifting.notes[it.params.note] ?? d.gifting.notes[0];
-    return { title: pickBy(['Card blank? Steal a line.', 'What to write on the card.', 'Steal this line.', 'Not sure what to write?'], v(it)), note: n.lines[0], note2: n.lines[1] ?? '' };
+    // A line about flowers only goes with a piece that has them.
+    const ls = n.lines.filter((l) => !/flower/i.test(l) || d.piece(it.params.slug).styles.includes('botanical'));
+    return { title: pickBy(['Card blank? Steal a line.', 'What to write on the card.', 'Steal this line.', 'Not sure what to write?'], v(it)), note: ls[0] ?? n.lines[0], note2: ls[1] ?? '' };
   },
   scenes: (it, t, d, ctx, kind) => {
     const p = d.piece(it.params.slug);
