@@ -1,0 +1,253 @@
+// Canvas basics: brand colours and type, text that fits, pictures, and pieces set onto any light colour.
+import { photo } from '../shared/data.js';
+import { coverRect, viewOf } from './frame.js';
+
+export const SERIF = '"Cormorant", Georgia, serif';
+export const SANS = '"Jost", system-ui, sans-serif';
+export const C = { parchment: '#f4f0e6', white: '#fffdf8', charcoal: '#302d28', forest: '#173d35', sage: '#a4a58a', sageSoft: '#e3e1d3', champagne: '#d6c9a9', cream: '#e9e0ca', muted: '#635e54' };
+export const THEME = {
+  parchment: { bg: C.parchment, fg: C.charcoal, soft: C.muted, accent: C.forest },
+  sage: { bg: C.sageSoft, fg: C.charcoal, soft: C.muted, accent: C.forest },
+  champagne: { bg: C.cream, fg: C.charcoal, soft: C.muted, accent: C.forest },
+  forest: { bg: C.forest, fg: C.parchment, soft: '#b9c4b4', accent: C.champagne },
+};
+
+export async function loadFonts() {
+  const faces = [
+    ['Cormorant', '/fonts/cormorant-garamond-latin-wght-normal.woff2', { weight: '300 700', style: 'normal' }],
+    ['Cormorant', '/fonts/cormorant-garamond-latin-ext-wght-normal.woff2', { weight: '300 700', style: 'normal', unicodeRange: 'U+20A0-20C0' }],
+    ['Cormorant', '/fonts/cormorant-garamond-latin-wght-italic.woff2', { weight: '300 700', style: 'italic' }],
+    ['Cormorant', '/fonts/cormorant-garamond-latin-ext-wght-italic.woff2', { weight: '300 700', style: 'italic', unicodeRange: 'U+20A0-20C0' }],
+    ['Jost', '/fonts/jost-latin-wght-normal.woff2', { weight: '100 900', style: 'normal' }],
+    ['Jost', '/fonts/jost-latin-ext-wght-normal.woff2', { weight: '100 900', style: 'normal', unicodeRange: 'U+20A0-20C0' }],
+  ];
+  await Promise.all(faces.map(async ([family, url, opt]) => {
+    const f = new FontFace(family, `url(${url})`, { ...opt, unicodeRange: opt.unicodeRange ?? 'U+0000-209F, U+20C1-FFFF' });
+    document.fonts.add(await f.load());
+  }));
+}
+
+/* ------------------------------ pictures ------------------------------ */
+
+const images = new Map();
+export function image(src) {
+  if (!images.has(src)) {
+    images.set(src, new Promise((ok, no) => {
+      const i = new Image();
+      i.onload = () => ok(i);
+      i.onerror = () => no(new Error(`picture missing: ${src}`));
+      i.src = src;
+    }));
+  }
+  return images.get(src);
+}
+
+const PAGE = [244, 240, 230];
+const cuts = new Map();
+/** A piece with its page colour divided out, cropped to the piece: multiplied onto any light colour it sits there with its own shadow. */
+export function cut(p) {
+  if (!cuts.has(p.slug)) {
+    cuts.set(p.slug, (async () => {
+      const img = await image(photo.product(p.slug));
+      const b = p.bounds?.box ?? [0, 0, 1, 1];
+      const pad = 0.035;
+      const x0 = Math.max(0, b[0] - pad), y0 = p.bounds?.top ? 0 : Math.max(0, b[1] - pad), x1 = Math.min(1, b[2] + pad), y1 = Math.min(1, b[3] + pad * 1.6);
+      const W = Math.round((x1 - x0) * img.naturalWidth), H = Math.round((y1 - y0) * img.naturalHeight);
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const g = c.getContext('2d', { willReadFrequently: true });
+      g.drawImage(img, x0 * img.naturalWidth, y0 * img.naturalHeight, W, H, 0, 0, W, H);
+      const px = g.getImageData(0, 0, W, H);
+      const a = px.data;
+      const fadeTop = p.bounds?.top ? H * 0.2 : Math.min(40, H * 0.03);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 4;
+          // Fade to white (nothing) at the crop's edges, and up a pendant's chain, so no cut line shows.
+          const e = Math.min(1, x / 36, (W - 1 - x) / 36, (H - 1 - y) / 36, y / fadeTop);
+          for (let k = 0; k < 3; k++) {
+            const v = Math.min(255, (a[i + k] / PAGE[k]) * 255);
+            a[i + k] = 255 - (255 - v) * e;
+          }
+          a[i + 3] = 255;
+        }
+      }
+      g.putImageData(px, 0, 0);
+      return { c, W, H, top: Boolean(p.bounds?.top) };
+    })());
+  }
+  return cuts.get(p.slug);
+}
+
+const hers = new Map();
+/** The model wearing a piece, whole photo (832 × 1216): earrings drawn onto her portrait, the rest as photographed. */
+export function her(p) {
+  if (!hers.has(p.slug)) {
+    hers.set(p.slug, (async () => {
+      const base = await image(p.ear ? photo.portrait : photo.worn(p.slug));
+      const c = document.createElement('canvas');
+      c.width = base.naturalWidth;
+      c.height = base.naturalHeight;
+      const g = c.getContext('2d');
+      g.drawImage(base, 0, 0);
+      if (p.ear) g.drawImage(await image(photo.ear(p.slug)), p.ear.x, p.ear.y);
+      return { c, view: viewOf(p) };
+    })());
+  }
+  return hers.get(p.slug);
+}
+
+/** Draws `img` to cover a box. focus: the point to keep in view; zoom; shift in parts of the box. */
+export function cover(g, img, x, y, w, h, { focus = [0.5, 0.5], zoom = 1, shift = [0, 0] } = {}) {
+  const { dx, dy, dw, dh } = coverRect(img.naturalWidth ?? img.width, img.naturalHeight ?? img.height, w, h, { focus, zoom, shift });
+  g.save();
+  g.beginPath();
+  g.rect(x, y, w, h);
+  g.clip();
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, x + dx, y + dy, dw, dh);
+  g.restore();
+  return { x: x + dx, y: y + dy, w: dw, h: dh };
+}
+
+/** A studio photo set to the frame's width, its plain backdrop carried on above and below, so nothing is cropped. cy: where its middle sits. */
+export function spread(g, img, w, h, { zoom = 1, cy = 0.5, focusY = 0.5 } = {}) {
+  const iw = img.naturalWidth ?? img.width, ih = img.naturalHeight ?? img.height;
+  const dw = w * zoom, dh = (dw * ih) / iw;
+  const x = (w - dw) / 2, y = cy * h - focusY * dh;
+  g.save();
+  g.beginPath();
+  g.rect(0, 0, w, h);
+  g.clip();
+  g.imageSmoothingQuality = 'high';
+  if (y > 0) g.drawImage(img, 0, 2, iw, 10, x, -2, dw, y + 4);
+  if (y + dh < h) g.drawImage(img, 0, ih - 12, iw, 10, x, y + dh - 2, dw, h - y - dh + 4);
+  g.drawImage(img, x, y, dw, dh);
+  g.restore();
+}
+
+/** Sets a piece inside a box on a light ground. */
+export function place(g, piece, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = 'middle' } = {}) {
+  const s = Math.min(w / piece.W, h / piece.H) * scale;
+  const dw = piece.W * s, dh = piece.H * s;
+  const cy = align === 'bottom' ? y + h - dh / 2 : align === 'top' ? y + dh / 2 : y + h / 2;
+  g.save();
+  g.globalCompositeOperation = 'multiply';
+  g.globalAlpha = alpha;
+  g.translate(x + w / 2, cy);
+  g.rotate(rot);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(piece.c, -dw / 2, -dh / 2, dw, dh);
+  g.restore();
+  return { x: x + w / 2 - dw / 2, y: cy - dh / 2, w: dw, h: dh };
+}
+
+/* ------------------------------ words ------------------------------ */
+
+/** Breaks words into lines no wider than maxW, evened out so no single word is left behind. */
+export function wrap(g, text, maxW) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    const words = para.split(' ');
+    const greedy = (limit) => {
+      const ls = [];
+      let l = '';
+      for (const w of words) {
+        const n = l ? `${l} ${w}` : w;
+        if (l && g.measureText(n).width > limit) { ls.push(l); l = w; } else l = n;
+      }
+      if (l) ls.push(l);
+      return ls;
+    };
+    let best = greedy(maxW);
+    if (best.length > 1) {
+      let lo = maxW * 0.45, hi = maxW;
+      for (let i = 0; i < 9; i++) {
+        const mid = (lo + hi) / 2;
+        if (greedy(mid).length > best.length) lo = mid; else hi = mid;
+      }
+      best = greedy(hi);
+    }
+    out.push(...best);
+  }
+  return out;
+}
+
+/** The largest size at which text fits the box; returns { lines, size, lead, h }. */
+export function fit(g, text, { font, size, min = 30, maxW, maxH = Infinity, maxLines = 4, lead = 1.02 }) {
+  for (let s = size; ; s -= Math.max(2, s * 0.04)) {
+    g.font = font(s);
+    const ls = wrap(g, text, maxW);
+    const wide = Math.max(...ls.map((l) => g.measureText(l).width));
+    if ((ls.length <= maxLines && wide <= maxW && ls.length * s * lead <= maxH) || s <= min) return { lines: ls, size: s, lead: s * lead, h: ls.length * s * lead };
+  }
+}
+
+export const serif = (weight = 600, italic = false) => (s) => `${italic ? 'italic ' : ''}${weight} ${s}px ${SERIF}`;
+export const sans = (weight = 400) => (s) => `${weight} ${s}px ${SANS}`;
+
+/** Draws fitted lines from a top edge. Returns the bottom edge. */
+export function say(g, f, font, x, y, { color, align = 'left', spacing = 0, alpha = 1, reveal = 1, dy = 0 } = {}) {
+  g.save();
+  g.font = font(f.size);
+  g.fillStyle = color;
+  g.textAlign = align;
+  g.textBaseline = 'alphabetic';
+  g.letterSpacing = `${spacing}px`;
+  f.lines.forEach((l, i) => {
+    const p = Math.min(1, Math.max(0, reveal * f.lines.length - i));
+    if (p <= 0) return;
+    g.globalAlpha = alpha * p;
+    g.fillText(l, x, y + f.size * 0.8 + i * f.lead + (1 - p) * 26 + dy);
+  });
+  g.restore();
+  return y + f.h;
+}
+
+/** One line. y is the baseline. */
+export function line(g, text, font, size, x, y, { color, align = 'left', spacing = 0, alpha = 1, maxW } = {}) {
+  g.save();
+  g.globalAlpha = alpha;
+  g.fillStyle = color;
+  g.textAlign = align;
+  g.textBaseline = 'alphabetic';
+  g.letterSpacing = `${spacing}px`;
+  let s = size;
+  g.font = font(s);
+  while (maxW && s > 14 && g.measureText(text).width > maxW) g.font = font((s -= 1));
+  g.fillText(text, x + (align === 'center' ? spacing / 2 : 0), y);
+  const w = g.measureText(text).width;
+  g.restore();
+  return w;
+}
+
+export function round(g, x, y, w, h, r) {
+  g.beginPath();
+  g.roundRect(x, y, w, h, r);
+}
+
+/* ------------------------------ motion ------------------------------ */
+
+export const clamp = (x) => Math.min(1, Math.max(0, x));
+export const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+export const inOut = (x) => { const t = clamp(x); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+export const lerp = (a, b, t) => a + (b - a) * t;
+
+const tones = new Map();
+/** Is this part of a picture dark? box in 0–1. */
+export function dark(img, key, [x, y, w, h]) {
+  const k = `${key}|${x}|${y}`;
+  if (!tones.has(k)) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 16;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    const iw = img.naturalWidth ?? img.width, ih = img.naturalHeight ?? img.height;
+    g.drawImage(img, x * iw, y * ih, w * iw, h * ih, 0, 0, 16, 16);
+    const a = g.getImageData(0, 0, 16, 16).data;
+    let sum = 0;
+    for (let i = 0; i < a.length; i += 4) sum += 0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2];
+    tones.set(k, sum / 256 < 135);
+  }
+  return tones.get(k);
+}

@@ -1,0 +1,13 @@
+{
+  "name": "charcha",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Winniee's marketing, made and run from this laptop",
+  "scripts": {
+    "start": "node server.mjs --open",
+    "sync": "node lib/sync.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=22" }
+}
