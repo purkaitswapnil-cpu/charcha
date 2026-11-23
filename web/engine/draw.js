@@ -111,6 +111,40 @@ export function cover(g, img, x, y, w, h, { focus = [0.5, 0.5], zoom = 1, shift 
   return { x: x + dx, y: y + dy, w: dw, h: dh };
 }
 
+const MELT = 0.16;
+const melts = new WeakMap();
+/** A photo whose open edges fade into their own average colour, so the backdrop carries on without a seam or streaks. */
+function melted(img, top, bottom) {
+  const key = `${top}${bottom}`;
+  const had = melts.get(img) ?? {};
+  melts.set(img, had);
+  if (had[key]) return had[key];
+  const iw = img.naturalWidth ?? img.width, ih = img.naturalHeight ?? img.height;
+  const made = (w, h, f) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const q = c.getContext('2d');
+    q.imageSmoothingQuality = 'high';
+    f(q);
+    return c;
+  };
+  const band = Math.round(ih * 0.05);
+  const edge = (sy) => made(1, 1, (q) => q.drawImage(made(16, 4, (p) => p.drawImage(img, 0, sy, iw, band, 0, 0, 16, 4)), 0, 0, 1, 1));
+  const c = made(iw, ih, (q) => {
+    q.drawImage(img, 0, 0, iw, ih);
+    q.globalCompositeOperation = 'destination-out';
+    const fade = (from, to) => {
+      const gr = q.createLinearGradient(0, from, 0, to);
+      for (let i = 0; i <= 8; i++) gr.addColorStop(i / 8, `rgba(0,0,0,${(i / 8) ** 2 * (3 - i / 4)})`);
+      q.fillStyle = gr;
+      q.fillRect(0, Math.min(from, to), iw, Math.abs(to - from));
+    };
+    if (top) fade(ih * MELT, 0);
+    if (bottom) fade(ih * (1 - MELT), ih);
+  });
+  return (had[key] = { c, above: edge(0), below: edge(ih - band) });
+}
 /** A studio photo set to the frame's width, its plain backdrop carried on above and below, so nothing is cropped. cy: where its middle sits. */
 export function spread(g, img, w, h, { zoom = 1, cy = 0.5, focusY = 0.5 } = {}) {
   const iw = img.naturalWidth ?? img.width, ih = img.naturalHeight ?? img.height;
@@ -121,9 +155,10 @@ export function spread(g, img, w, h, { zoom = 1, cy = 0.5, focusY = 0.5 } = {}) 
   g.rect(0, 0, w, h);
   g.clip();
   g.imageSmoothingQuality = 'high';
-  if (y > 0) g.drawImage(img, 0, 2, iw, 10, x, -2, dw, y + 4);
-  if (y + dh < h) g.drawImage(img, 0, ih - 12, iw, 10, x, y + dh - 2, dw, h - y - dh + 4);
-  g.drawImage(img, x, y, dw, dh);
+  const m = melted(img, y > 0, y + dh < h);
+  if (y > 0) g.drawImage(m.above, x, -2, dw, y + dh * MELT + 2);
+  if (y + dh < h) g.drawImage(m.below, x, y + dh * (1 - MELT), dw, h - y - dh * (1 - MELT) + 2);
+  g.drawImage(m.c, x, y, dw, dh);
   g.restore();
 }
 

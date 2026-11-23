@@ -18,6 +18,7 @@ New account first: **Month → Profile → Make the first nine**, and copy the b
 | Screen | For |
 | --- | --- |
 | Today | What goes out this week |
+| Gallery | Everything already made: play it, swipe it, save it |
 | Month | Five weeks, drag to move; Profile shows your Instagram grid before it exists |
 | Make | One post, reel or story from scratch |
 | Studio | New photos of any piece from its 3D model (the first one takes about 15 seconds) |

@@ -7,7 +7,7 @@ import { app, btn, call, copy, drawInto, h, icon, post, save, seg, spec, start, 
 import { KIND, openEditor, statusChip, toPhone, when } from './editor.js';
 
 const main = document.getElementById('view');
-const VIEWS = [['today', 'Today'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
+const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
 const top = (title, ...right) => h('header', { class: 'top' }, h('h1', {}, title), ...right);
 const S = () => app.state.settings;
 const good = (it) => !it.problems.some((p) => p.stop);
@@ -48,6 +48,33 @@ function today() {
 }
 const fillMonth = (e) => tryIt(async () => { const r = await post('fill', { days: 30 }); toast(r.added ? `${r.added} ideas` : 'Already full'); await app.refresh(); }, e?.currentTarget);
 const openingNine = (e) => tryIt(async () => { const r = await post('opening', {}); toast(`${r.added} posts`); await app.refresh(); }, e?.currentTarget);
+
+/* ------------------------------ gallery ------------------------------ */
+
+const fileOf = (it, f) => `/out/${it.id.replace(/[^a-z0-9-]/gi, '_')}/${f}?${it.made.stamp}`;
+/** Everything already made, ready to watch. */
+function gallery() {
+  const done = app.state.items.filter((i) => i.ready && i.made && i.status !== 'skipped');
+  if (!done.length) return [top('Gallery'), h('div', { class: 'card empty' }, h('h2', {}, 'Nothing made yet'), btn('Make the week', 'spark', () => { post('make-week'); toast('Making the week…'); }, 'go'))];
+  const under = (it, extra) => h('figcaption', {}, h('div', {}, h('button', { class: 'nm', onclick: () => openEditor(it.id) }, it.name), h('div', { class: 'soft' }, [extra, dayMonth(it.date)].filter(Boolean).join(' · '))),
+    h('a', { class: 'btn ic', href: `${fileOf(it, it.made.files[0])}&save=winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, 'aria-label': 'Save' }, icon('down')));
+  const reel = (it) => {
+    const v = h('video', { src: fileOf(it, 'reel.mp4'), poster: fileOf(it, 'cover.jpg'), playsInline: true, loop: true, preload: 'none', onplay: () => { for (const o of document.querySelectorAll('main video')) if (o !== v) o.pause(); } });
+    const b = h('button', { class: 'go', 'aria-label': `Play ${it.name}`, onclick: () => { v.controls = true; b.remove(); v.play(); } }, h('span', { class: 'play' }, icon('play')));
+    return h('figure', {}, h('div', { class: 'sl' }, v, b), under(it, `${Math.round(it.made.seconds)} s`));
+  };
+  const pics = (it) => {
+    let at = 0;
+    const img = h('img', { src: fileOf(it, it.made.files[0]), alt: it.name, loading: 'lazy' });
+    const n = it.made.files.length;
+    const dots = h('div', { class: 'dots' });
+    const go = (to) => { at = (to + n) % n; img.src = fileOf(it, it.made.files[at]); dots.replaceChildren(...it.made.files.map((_, i) => h('i', { class: i === at ? 'on' : '' }))); };
+    if (n > 1) go(0);
+    return h('figure', {}, h('div', { class: 'sl' }, img, n > 1 ? [h('button', { class: 'ar lf', 'aria-label': 'Previous', onclick: () => go(at - 1) }, icon('left')), h('button', { class: 'ar rt', 'aria-label': 'Next', onclick: () => go(at + 1) }, icon('right')), dots] : null), under(it, n > 1 ? `${n} pictures` : ''));
+  };
+  const group = (title, list, draw) => (list.length ? h('section', {}, h('h2', {}, `${title} · ${list.length}`), h('div', { class: 'made' }, list.map(draw))) : null);
+  return [top('Gallery'), group('Reels', done.filter((i) => i.kind === 'reel'), reel), group('Posts', done.filter((i) => i.kind === 'post'), pics), group('Stories', done.filter((i) => i.kind === 'story'), pics)];
+}
 
 /* ------------------------------ month ------------------------------ */
 
@@ -233,9 +260,9 @@ function setup() {
 
 /* ------------------------------ app ------------------------------ */
 
-const DRAW = { today, month: monthView, make, studio, ads: adsView, replies, setup };
+const DRAW = { today, gallery, month: monthView, make, studio, ads: adsView, replies, setup };
 app.draw = () => {
-  document.getElementById('rail').replaceChildren(...VIEWS.flatMap(([k, l], i) => [i === 6 ? h('div', { class: 'sp' }) : null, h('button', { class: app.view === k ? 'on' : '', 'aria-current': app.view === k ? 'page' : null, onclick: () => app.go(k) }, icon(k), l)]).filter(Boolean));
+  document.getElementById('rail').replaceChildren(...VIEWS.flatMap(([k, l], i) => [i === VIEWS.length - 1 ? h('div', { class: 'sp' }) : null, h('button', { class: app.view === k ? 'on' : '', 'aria-current': app.view === k ? 'page' : null, onclick: () => app.go(k) }, icon(k), l)]).filter(Boolean));
   main.replaceChildren(...DRAW[app.view]().filter(Boolean));
 };
 app.go = (v) => {
@@ -246,7 +273,7 @@ app.go = (v) => {
 };
 app.refresh = async () => {
   app.state = await call('GET', 'state');
-  if (!document.getElementById('sheet').open && !['studio', 'replies'].includes(app.view) && !(app.view === 'ads' && document.activeElement?.closest?.('.ad')) && !document.activeElement?.matches?.('main input, main textarea')) {
+  if (!document.getElementById('sheet').open && !['studio', 'replies'].includes(app.view) && ![...document.querySelectorAll('main video')].some((v) => !v.paused) && !(app.view === 'ads' && document.activeElement?.closest?.('.ad')) && !document.activeElement?.matches?.('main input, main textarea')) {
     const y = scrollY;
     app.draw();
     scrollTo(0, y);

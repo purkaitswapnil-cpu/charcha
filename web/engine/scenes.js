@@ -424,7 +424,7 @@ S.guess = (g, s, e) => {
   place(g, e.a.cuts[s.slug], x * 0.6, e.s.t * 0.75, e.w - x * 1.2, top - e.s.t * 0.75 - 40 * e.u, { scale: e.still ? 1 : 1 + drift(e) * 0.04 });
   const reveal = e.still ? 1 : clamp((e.t - e.dur * 0.42) / 0.5);
   const done = reveal >= 1;
-  const text = [...s.price].map((ch, i) => (/\d/.test(ch) && !done && reveal < (i + 1) / s.price.length ? String((Math.floor(e.t * 24) * 7 + i * 3) % 10) : ch)).join('');
+  const text = [...s.price].map((ch, i) => (/\d/.test(ch) && !done && reveal < (i + 1) / s.price.length ? '?' : ch)).join('');
   line(g, text, serif(600), priceSize * (done && !e.still ? 1 + 0.05 * Math.max(0, 1 - (e.t - e.dur * 0.42 - 0.5) * 4) : 1), x, top + priceSize * 0.78, { color: th.accent });
   say(g, f, serif(600), x, base - f.h, { color: th.fg });
 };
@@ -453,7 +453,8 @@ S.look = (g, s, e) => {
 // Winniee's own gift box (the drawing from the shop's add-to-bag animation), in its 220 × 176 units.
 const P = (d) => new Path2D(d);
 const BOW = [P('M127 34 C112 14 92 18 104 30 C110 36 122 35 127 34 Z'), P('M127 34 C142 14 162 18 150 30 C144 36 132 35 127 34 Z')];
-const TISSUE = P('M20 92 C30 58 52 52 66 74 C74 46 104 44 112 72 C124 44 150 48 158 74 C170 52 192 58 200 92 Z');
+const TISSUE = P('M18 92 L25 66 L41 53 L53 71 L65 47 L85 38 L101 67 L113 43 L133 34 L147 65 L161 45 L181 52 L191 71 L202 92 Z');
+const FOLDS = P('M41 53 L53 71 L57 92 L45 92 Z M85 38 L101 67 L104 92 L82 92 Z M133 34 L147 65 L150 92 L134 92 Z M181 52 L191 71 L194 92 L178 92 Z');
 S.box = (g, s, e) => {
   const th = THEME[s.theme] ?? THEME.champagne;
   bg(g, e, th);
@@ -480,7 +481,7 @@ S.box = (g, s, e) => {
     g.fillStyle = '#c8b88f'; g.beginPath(); g.arc(127, 33, 5, 0, 7); g.fill();
     g.restore();
     g.fillStyle = '#0f2a24'; g.fillRect(18, 62, 184, 30);
-    g.fillStyle = '#f6f1e6'; g.fill(TISSUE); g.strokeStyle = '#e3d9c4'; g.lineWidth = 1.2; g.stroke(TISSUE);
+    g.fillStyle = '#f6f1e6'; g.fill(TISSUE); g.fillStyle = '#e6decb'; g.fill(FOLDS); g.strokeStyle = '#d9cfb8'; g.lineWidth = 0.8; g.stroke(TISSUE);
   });
   const ph = 120 * u, py = by + 92 * u - ph * (0.35 + 0.85 * rise);
   g.save();

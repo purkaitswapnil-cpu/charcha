@@ -22,7 +22,7 @@ export function h(tag, props = {}, ...kids) {
 
 const PATHS = {
   today: 'M12 3v2M12 19v2M4.2 6.2l1.4 1.4M18.4 16.4l1.4 1.4M3 12h2M19 12h2M4.2 17.8l1.4-1.4M18.4 7.6l1.4-1.4M12 8a4 4 0 100 8 4 4 0 000-8z',
-  month: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', make: 'M12 5v14M5 12h14', studio: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7z',
+  gallery: 'M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v6H4zM13 14h7v6h-7z', month: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', make: 'M12 5v14M5 12h14', studio: 'M4 8h3l2-3h6l2 3h3v11H4zM12 10a3.5 3.5 0 100 7 3.5 3.5 0 000-7z',
   ads: 'M4 10v4l11 5V5zM15 9a3 3 0 010 6M7 14.5V19h3v-3.3', replies: 'M4 5h16v11H11l-5 4v-4H4z', setup: 'M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4',
   play: 'M8 5l11 7-11 7z', pause: 'M8 5v14M16 5v14', check: 'M5 12.5l4.5 4.5L19 7.5', copy: 'M9 9h11v11H9zM5 15H4V4h11v1', phone: 'M8 3h8v18H8zM11 18h2',
   down: 'M12 4v11M7 11l5 5 5-5M5 20h14', left: 'M15 5l-7 7 7 7', right: 'M9 5l7 7-7 7', shuffle: 'M4 7h3l9 10h4M4 17h3l2.5-2.8M13.5 9.8L16 7h4M18 5l2 2-2 2M18 15l2 2-2 2',
