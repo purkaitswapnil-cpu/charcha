@@ -17,7 +17,7 @@ import { reply } from './lib/replies.mjs';
 import { zip } from './lib/zip.mjs';
 import * as real from './lib/real.mjs';
 import * as media from './lib/media.mjs';
-import { clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
+import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
 import { index, knownPrices } from './web/shared/data.js';
 import { addDays, daysBetween, minutesNow, toMinutes, today } from './web/shared/dates.js';
 import { SIZES, build, create, format } from './web/shared/formats.js';
@@ -191,14 +191,7 @@ function cleanLook(x) {
   return { ...(font(x.head) ? { head: font(x.head) } : {}), ...(font(x.body) ? { body: font(x.body) } : {}), ...(Object.keys(colors).length ? { colors } : {}) };
 }
 const designs = () => load('designs', []);
-/** A bank line about one piece, for one about another. */
-function hookFor(t, from, to) {
-  const old = d.hooks.find((x) => x.product === from.slug && x.text === t);
-  if (!old) return null;
-  const ctx = { orders: settings().orders, website: settings().website, prices: null };
-  const pool = d.hooks.filter((x) => x.screen && x.product === to.slug && x.fits === 'any' && x.template !== 'price-guess' && x.lang === old.lang && !stops(check(x.text, 'caption', ctx)).length);
-  return (pool.find((x) => x.template === old.template) ?? pool[0])?.text ?? null;
-}
+const hookFor = (t, from, to) => bankLine(d.hooks, t, from, to, (x) => !stops(check(x, 'caption', { orders: settings().orders, website: settings().website, prices: null })).length);
 
 const API = {
   'GET state': () => state(),

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { index, inr } from '../web/shared/data.js';
 import { FORMATS, SIZES, build, create } from '../web/shared/formats.js';
-import { LAYOUTS, SAFE, bind, clean, compile, convert, files, layoutScene, removeLayer, say, shown, swap, swapParams, usesModel, words } from '../web/shared/doc.js';
+import { LAYOUTS, SAFE, bankLine, bind, clean, compile, convert, files, layoutScene, removeLayer, say, shown, swap, swapParams, usesModel, words } from '../web/shared/doc.js';
 import { DEFAULTS } from '../lib/plan.mjs';
 import { dummy } from '../lib/real.mjs';
 
@@ -71,6 +71,13 @@ test('a line about the old piece is replaced or pointed out', () => {
   const named = structuredClone(doc);
   named.scenes[0].layers.find((l) => l.id === 'title').text = 'Amber light, all day.';
   assert.equal(swap(named, 0, B.slug, d).left.length, 1);
+});
+
+test('a bank line shared by several pieces is still changed for a piece it isn’t true of', () => {
+  const p = d.piece('phulwari-botanical-pendant');
+  assert.equal(bankLine(d.hooks, 'Hold them up to the light.', A, p), 'Hold it up to the light.');
+  assert.equal(bankLine(d.hooks, 'Hold them up to the light.', A, d.piece('panna-geometric-studs')), null);
+  assert.equal(bankLine(d.hooks, 'Words of my own.', A, p), null);
 });
 
 test('pictures of the old piece follow a swap', () => {

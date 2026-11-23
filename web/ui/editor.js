@@ -1,6 +1,6 @@
 // One post, open. Everything on it can be picked up, moved, changed, swapped or taken away; nothing here is fixed.
 import { dayMonth, weekdayName } from '/shared/dates.js';
-import { LAYOUTS, SAFE, TRANS, bind, layoutScene, newId, removeLayer, say, shown, swap as swapSlot, swapParams, usesModel, words } from '/shared/doc.js';
+import { LAYOUTS, SAFE, TRANS, bankLine, bind, layoutScene, newId, removeLayer, say, shown, swap as swapSlot, swapParams, usesModel, words } from '/shared/doc.js';
 import { SIZES } from '/shared/formats.js';
 import { check, stops } from '/shared/rules.js';
 import { coverAt, drawScene, frame, ink, prepare, seek, timeline } from '/engine/layers.js';
@@ -491,15 +491,9 @@ function align(how) {
 /** Puts a different piece in a slot: every picture, name, price and move that uses it follows. */
 function swap(i, slug) {
   const was = app.d.piece(E.doc.slots[i]);
-  // A line from the hook bank about the old piece gives way to one about the new, of the same sort if there is one.
-  const about = new Map(app.d.hooks.filter((x) => x.product).map((x) => [x.text, x]));
+  // A line from the hook bank about the old piece gives way to one about the new.
   const ctx = { orders: app.state.settings.orders, website: app.state.settings.website, prices: null };
-  const pick = (t, from, to) => {
-    const old = about.get(t);
-    if (old?.product !== from.slug) return null;
-    const pool = app.d.hooks.filter((x) => x.screen && x.product === to.slug && x.fits === 'any' && x.template !== 'price-guess' && x.lang === old.lang && !stops(check(x.text, 'caption', ctx)).length);
-    return (pool.find((x) => x.template === old.template) ?? pool[0])?.text ?? null;
-  };
+  const pick = (t, from, to) => bankLine(app.d.hooks, t, from, to, (x) => !stops(check(x, 'caption', ctx)).length);
   let left = [], again = [];
   change((d) => { const r = swapSlot(d, i, slug, app.d, pick); left = r.left; again = r.again; Object.assign(d, r.doc); });
   retake(again, slug);

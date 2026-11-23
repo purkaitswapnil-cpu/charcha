@@ -475,6 +475,15 @@ export function removeLayer(scene, id) {
   }
 }
 
+/** A bank line about one piece, for one about another: of the same sort if there is one. ok: may it be used? */
+export function bankLine(hooks, text, from, to, ok = () => true) {
+  const same = hooks.filter((x) => x.text === text), old = same.filter((x) => x.product === from.slug);
+  // Not from the bank, or true of any piece, or already true of the new one: it stays.
+  if (!old.length || same.some((x) => x.product === null || x.product === to.slug)) return null;
+  const pool = hooks.filter((x) => x.screen && x.product === to.slug && x.fits === 'any' && x.template !== 'price-guess' && x.lang === old[0].lang && ok(x.text));
+  const sorts = new Set(same.map((x) => x.template));
+  return (pool.find((x) => sorts.has(x.template) && x.template !== 'line') ?? pool.find((x) => sorts.has(x.template)) ?? pool[0])?.text ?? null;
+}
 /** The same swap in what a post was made from, so its caption follows. */
 export function swapParams(params, was, slug) {
   const one = (v) => (v === was ? slug : v);
