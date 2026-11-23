@@ -4,6 +4,7 @@
 import { hash, inr, noSize, pickBy } from './data.js';
 import { addDays, dayMonthLong, daysBetween, orderBy } from './dates.js';
 import { check } from './rules.js';
+import { alts, compile, say, shown, usesModel, words } from './doc.js';
 
 export const SIZES = { post: [1080, 1350], story: [1080, 1920], reel: [1080, 1920], 'ad-square': [1080, 1080], 'ad-feed': [1080, 1350], 'ad-tall': [1080, 1920] };
 export const PILLARS = { find: 'Gift ideas', show: 'Pieces', help: 'Help', play: 'Play', hint: 'Hints', date: 'Dates' };
@@ -54,7 +55,6 @@ const theme = (item, n = 0) => item.params.theme ?? THEMES[(hash(item.id) + n) %
 const hookText = (item, d, fallback) => d.hooks.find((h) => h.id === item.params.hook)?.text ?? fallback;
 const meaning = (p) => (p.facts.meaning && !/paint/i.test(p.facts.meaning) ? p.facts.meaning : p.description[0].split(/(?<=\.)\s/)[0]);
 const pieceScene = (p, o = {}) => ({ scene: 'piece', slug: p.slug, text: p.name, sub: p.gift, price: inr(p.price), ...o });
-const alt = (p) => `${p.name}: ${p.short} ${inr(p.price)}.`;
 
 /* ------------------------------ formats ------------------------------ */
 
@@ -366,16 +366,18 @@ export function build(item, d, settings) {
   const f = format(item.format);
   const ctx = ctxOf(d, settings);
   const texts = { ...f.texts(item, d, ctx), ...(item.texts ?? {}) };
+  // A headline changed on the picture is the caption's first line too.
+  const head = item.doc?.scenes[0]?.layers.find((l) => l.id === 'title' && l.type === 'text' && !l.hide);
+  if (head) texts.title = say(head.text, item.doc, d, head).replace(/\s+/g, ' ').trim() || texts.title;
   // A photo from the studio replaces the first close-up.
   let own = item.params.src;
   const scenes = f.scenes(item, texts, d, ctx, item.kind).map((s, i) => (own && s.scene === 'photo' && s.photo === 'detail' ? { ...s, i, src: own, ...((own = null), {}) } : { ...s, i }));
   const caption = item.kind === 'story' ? '' : item.caption ?? f.caption(item, texts, d, ctx);
-  const ai = scenes.some((s) => s.scene === 'her');
-  const slugs = [...new Set(scenes.flatMap((s) => [s.slug, s.a, s.b, ...(s.pieces ?? [])]).filter(Boolean))];
+  // Once it has been edited, the post is its own document; until then the format makes one.
+  const doc = item.doc ?? compile({ kind: item.kind, size: SIZES[item.kind], scenes }, d);
   return {
-    kind: item.kind, size: SIZES[item.kind], format: f.id, texts, scenes, caption, ai, slugs,
-    sticker: item.kind === 'story' && f.sticker ? f.sticker(item, d) : null,
-    alt: scenes.map((s) => (s.slug && d.piece(s.slug) ? alt(d.piece(s.slug)) : [s.text, s.sub].filter(Boolean).join(' '))),
+    kind: item.kind, size: SIZES[item.kind], format: f.id, texts, doc, caption, ai: usesModel(doc), slugs: shown(doc),
+    sticker: item.kind === 'story' && f.sticker ? f.sticker(item, d) : null, alt: alts(doc, d), words: words(doc, d),
   };
 }
 
@@ -383,7 +385,7 @@ export function build(item, d, settings) {
 export const picksUnder = (d, recipient, occasion, budget) => { const max = budgetMax(d, budget) ?? Infinity; return d.picks(recipient, occasion, budget).filter((s) => d.piece(s).price < max); };
 
 /** Every word that will be drawn, for the rules. */
-export const drawnText = (spec) => spec.scenes.flatMap((s) => [s.text, s.sub, s.price, ...(s.items ?? []), ...(s.messages ?? []).map((m) => m.text)]).filter(Boolean).join('\n');
+export const drawnText = (spec) => spec.words;
 
 /** Everything wrong with what an item says. */
 export function problemsIn(spec, d, ctx) {

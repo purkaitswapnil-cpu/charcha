@@ -4,6 +4,14 @@ import { PRODUCTS } from '/t/scripts/render/products.js';
 import * as THREE from 'three';
 
 export { BACKDROPS };
+/** A cloth or paper on its own, as a picture to put behind things. */
+export function cloth(name, w = 1080, h = 1920) {
+  start();
+  const b = new THREE.Mesh(new THREE.BoxGeometry(9, 0.05, 9));
+  b.visible = false;
+  const root = new THREE.Group().add(b);
+  return shoot(root, { outW: w, outH: h, ss: 1, backdrop: name, elevation: 78, azimuth: 6, keyAzimuth: -38, keyElevation: 50, fill: 0.9, fov: 25, focusObject: b, vignette: 0.1, grain: true, format: 'jpeg', subject: false });
+}
 let ready = false;
 const start = () => {
   if (!ready) initRenderer(document.getElementById('three'));

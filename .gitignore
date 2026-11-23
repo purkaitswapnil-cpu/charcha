@@ -2,6 +2,9 @@
 out/
 data/*.json
 data/real/
+data/media/
+data/fonts/
+data/cloth/
 !data/winniee.json
 node_modules/
 *.log

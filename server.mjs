@@ -16,10 +16,12 @@ import * as ig from './lib/instagram.mjs';
 import { reply } from './lib/replies.mjs';
 import { zip } from './lib/zip.mjs';
 import * as real from './lib/real.mjs';
+import * as media from './lib/media.mjs';
+import { clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
 import { index, knownPrices } from './web/shared/data.js';
 import { addDays, daysBetween, minutesNow, toMinutes, today } from './web/shared/dates.js';
-import { build, create, format } from './web/shared/formats.js';
-import { stops } from './web/shared/rules.js';
+import { SIZES, build, create, format } from './web/shared/formats.js';
+import { check, stops } from './web/shared/rules.js';
 
 /* ------------------------------ state ------------------------------ */
 
@@ -28,7 +30,7 @@ if (!first.data) {
   console.error(`Charcha can’t find the Winniee site at ${WINNIEE}. Set WINNIEE_DIR in .env.`);
   process.exit(1);
 }
-const withReal = (data) => index({ ...data, real: real.list() });
+const withReal = (data) => index({ ...data, real: real.list(), fonts: media.fonts(), look: load('settings', {}).look ?? {} });
 let d = withReal(first.data);
 let prices = knownPrices(d);
 let items = load('plan', []);
@@ -163,12 +165,44 @@ async function sendTelegram(it) {
 
 const shotsDir = path.join(DATA, 'shots');
 const listShots = () => (fs.existsSync(shotsDir) ? fs.readdirSync(shotsDir).filter((f) => f.endsWith('.jpg')).sort().reverse() : []);
-const ctxNow = () => ({ orders: settings().orders, website: settings().website || d.brand.website, prices, d });
+/** How a photo is to be taken, within limits. */
+function shootOf(b) {
+  const [w, h] = { feed: [1080, 1350], square: [1080, 1080], tall: [1080, 1920] }[b.shape] ?? [1080, 1350];
+  const num = (x, lo, hi, def) => Math.min(hi, Math.max(lo, Number.isFinite(Number(x)) ? Number(x) : def));
+  return { slug: b.slug, shape: ['feed', 'square', 'tall'].includes(b.shape) ? b.shape : 'feed', backdrop: render.CLOTHS.includes(b.backdrop) ? b.backdrop : 'ivory', elevation: num(b.elevation, 12, 88, 60), azimuth: num(b.azimuth, -80, 80, 0), light: num(b.light, -180, 180, -35), zoom: num(b.zoom, 0.3, 1.2, 0.74), close: Boolean(b.close), w, h, ss: 1.5, draft: false };
+}
+async function takeShot(o) {
+  const jpg = await render.photoShoot(o);
+  fs.mkdirSync(shotsDir, { recursive: true });
+  // A shot of a real piece says so in its name; the rest are of stand-ins.
+  const name = `${o.slug}-${Date.now().toString(36)}${d.real?.[o.slug]?.some((m) => m.lift) ? '-real' : ''}.jpg`;
+  fs.writeFileSync(path.join(shotsDir, name), jpg);
+  const { slug, w, h, ss, draft, ...how } = o;
+  fs.writeFileSync(path.join(shotsDir, name.replace(/\.jpg$/, '.json')), JSON.stringify(how));
+  return name;
+}
+const adDocs = () => load('ad-docs', {});
+const ctxNow = () => ({ orders: settings().orders, website: settings().website || d.brand.website, prices, d, docs: adDocs() });
 const EDITABLE = ['date', 'time', 'kind', 'format', 'params', 'texts', 'caption', 'status', 'music', 'v'];
+/** The brand's fonts and colours for everything made. */
+function cleanLook(x) {
+  const font = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60) || undefined : undefined);
+  const colors = Object.fromEntries(Object.entries(x.colors ?? {}).filter(([k, v]) => colour(k, null) === k && k[0] !== '#' && /^#[0-9a-f]{6}$/i.test(v)));
+  return { ...(font(x.head) ? { head: font(x.head) } : {}), ...(font(x.body) ? { body: font(x.body) } : {}), ...(Object.keys(colors).length ? { colors } : {}) };
+}
+const designs = () => load('designs', []);
+/** A bank line about one piece, for one about another. */
+function hookFor(t, from, to) {
+  const old = d.hooks.find((x) => x.product === from.slug && x.text === t);
+  if (!old) return null;
+  const ctx = { orders: settings().orders, website: settings().website, prices: null };
+  const pool = d.hooks.filter((x) => x.screen && x.product === to.slug && x.fits === 'any' && x.template !== 'price-guess' && x.lang === old.lang && !stops(check(x.text, 'caption', ctx)).length);
+  return (pool.find((x) => x.template === old.template) ?? pool[0])?.text ?? null;
+}
 
 const API = {
   'GET state': () => state(),
-  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real }),
+  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real, fonts: d.fonts, look: d.look }),
   'POST sync': async () => {
     const r = await sync();
     if (r.data) { d = withReal(r.data); prices = knownPrices(d); }
@@ -179,7 +213,9 @@ const API = {
     const old = load('settings', {});
     const allowed = Object.fromEntries(Object.entries(b).filter(([k]) => k in DEFAULTS));
     if (allowed.mode === 'auto' && !ig.canPublish()) throw new Error('Connect Instagram first');
+    if (allowed.look) allowed.look = cleanLook(allowed.look);
     save('settings', { ...old, ...allowed });
+    if (allowed.look) d.look = allowed.look;
     tell({ type: 'state' });
     return settings();
   },
@@ -206,14 +242,48 @@ const API = {
     tell({ type: 'state' });
     return { removed: before - items.length };
   },
-  'POST new': (b) => {
+  'POST new': async (b) => {
+    const date = b.date ?? today();
+    const s = settings();
+    const id = (kind) => { let n = 1; while (items.some((x) => x.id === `${date}-${kind}-${n}`)) n++; return `${date}-${kind}-${n}`; };
+    // From one of the owner's designs: its pieces are put in, in order.
+    if (b.design) {
+      const g = designs().find((x) => x.id === b.design);
+      if (!g) throw new Error('Not found');
+      let doc = structuredClone(g.doc), params = g.params ?? {};
+      for (const [i, slug] of (b.slugs ?? []).entries()) {
+        if (!d.piece(slug) || doc.slots[i] === undefined || doc.slots[i] === slug) continue;
+        params = swapParams(params, doc.slots[i], slug);
+        const r = swap(doc, i, slug, d, hookFor);
+        doc = r.doc;
+        // Its studio photos are taken again, of the new piece.
+        for (const x of r.again) {
+          let how = {};
+          try { how = JSON.parse(fs.readFileSync(path.join(shotsDir, path.basename(x.src).replace(/\.jpg$/, '.json')), 'utf8')); } catch { /* taken before they remembered */ }
+          const src = `/shots/${await takeShot(shootOf({ ...how, slug }))}`;
+          for (const sc of doc.scenes) for (const l of [...sc.layers, sc.bg]) if (l?.src === x.src) l.src = src;
+        }
+      }
+      doc = clean(doc, d, SIZES);
+      if (params.hook && d.hooks.find((x) => x.id === params.hook)?.product && !doc.slots.includes(d.hooks.find((x) => x.id === params.hook).product)) delete params.hook;
+      const it = { id: id(doc.kind), date, time: b.time ?? s.times[doc.kind], kind: doc.kind, format: g.format ?? 'macro', params, texts: {}, caption: g.caption || null, status: 'idea', doc };
+      items.push(it);
+      keep();
+      tell({ type: 'state' });
+      return view(it, s);
+    }
+    if (b.copy) {
+      const from = find(b.copy);
+      const it = { ...structuredClone(from), id: id(from.kind), date, status: 'idea' };
+      for (const k of ['made', 'posted', 'sent', 'tried', 'error', 'opening']) delete it[k];
+      items.push(it);
+      keep();
+      tell({ type: 'state' });
+      return view(it, s);
+    }
     const f = format(b.format);
     if (!f?.kinds.includes(b.kind)) throw new Error('That format can’t be that kind of post');
-    const date = b.date ?? today();
-    let n = 1;
-    while (items.some((x) => x.id === `${date}-${b.kind}-${n}`)) n++;
-    const s = settings();
-    const it = create({ id: `${date}-${b.kind}-${n}`, date, time: b.time ?? s.times[b.kind], kind: b.kind, formatId: b.format, d, settings: s, params: b.params ?? {}, pick: { date, day: d.days.find((x) => x.date >= date) } });
+    const it = create({ id: id(b.kind), date, time: b.time ?? s.times[b.kind], kind: b.kind, formatId: b.format, d, settings: s, params: b.params ?? {}, pick: { date, day: d.days.find((x) => x.date >= date) } });
     items.push(it);
     keep();
     tell({ type: 'state' });
@@ -222,6 +292,15 @@ const API = {
   'POST item': (b) => {
     const it = find(b.id);
     for (const k of EDITABLE) if (k in (b.patch ?? {})) it[k] = b.patch[k];
+    if ('doc' in (b.patch ?? {})) {
+      if (b.patch.doc === null) delete it.doc;
+      else {
+        const doc = clean(b.patch.doc, d, SIZES);
+        if (!doc) throw new Error('Couldn’t read that post');
+        it.doc = doc;
+        it.kind = doc.kind;
+      }
+    } else if (it.doc && 'kind' in (b.patch ?? {}) && it.doc.kind !== it.kind) it.doc = clean(convert(it.doc, it.kind, SIZES), d, SIZES);
     if (it.status === 'posted' && !it.posted) it.posted = { at: new Date().toISOString(), by: 'hand' };
     if (it.status !== 'posted') delete it.posted;
     if ('status' in (b.patch ?? {}) || 'time' in (b.patch ?? {}) || 'date' in (b.patch ?? {})) { delete it.tried; delete it.error; }
@@ -254,29 +333,63 @@ const API = {
   'POST phone-close': () => { phone.closeHandoff(); return {}; },
   'POST reply': (b) => reply(b.text, { d, settings: settings(), channel: b.channel }),
   'POST ads': (b) => ({
-    campaigns: ads.campaigns({ d, now: today(), focus: b.focus ?? {}, day: d.days.find((x) => x.date >= today() && daysBetween(today(), x.date) <= 45) }).map((c) => ({ ...c, ads: c.ads.map((a) => ({ ...a, ai: a.scene.scene === 'her', problems: ads.adProblems(a, ctxNow()) })) })),
+    campaigns: ads.campaigns({ d, now: today(), focus: b.focus ?? {}, day: d.days.find((x) => x.date >= today() && daysBetween(today(), x.date) <= 45) }).map((c) => ({ ...c, ads: c.ads.map((a) => ({ ...a, ai: ads.adAi(a, adDocs()), keys: Object.fromEntries(ads.AD_SIZES.map(([, z]) => [z, ads.adKey(a, z)])), problems: ads.adProblems(a, ctxNow()) })) })), docs: adDocs(),
     before: ads.beforeSpending(settings(), d), library: ads.LIBRARY,
   }),
+  'POST ad-doc': (b) => {
+    const all = adDocs(), key = String(b.key ?? '');
+    if (!/^[a-z0-9]+-ad-(square|feed|tall)$/.test(key)) throw new Error('Which ad?');
+    if (b.doc === null) delete all[key];
+    else {
+      const doc = clean(b.doc, d, SIZES);
+      if (!doc) throw new Error('Couldn’t read that ad');
+      all[key] = doc;
+    }
+    save('ad-docs', Object.fromEntries(Object.entries(all).slice(-240)));
+    return { doc: all[key] ?? null };
+  },
   'POST ads-zip': async (b) => {
     const list = b.campaigns;
     const bad = list.flatMap((c) => c.ads.flatMap((a) => stops(ads.adProblems(a, ctxNow()))));
     if (bad.length) throw new Error(bad[0].say);
-    const jobs = list.flatMap((c) => c.ads.flatMap((a, i) => ads.AD_SIZES.map(([n, size]) => ({ name: `${c.id}/${i + 1}-${a.key}-${n}.jpg`, spec: ads.adSpec(a, size) }))));
+    const jobs = list.flatMap((c) => c.ads.flatMap((a, i) => ads.AD_SIZES.map(([n, size]) => ({ name: `${c.id}/${i + 1}-${a.key}-${n}.jpg`, spec: ads.adSpec(a, size, d, adDocs()) }))));
     const pics = await render.pictures(jobs.map((j) => j.spec));
     return { file: zip([...jobs.map((j, i) => ({ name: j.name, data: pics[i] })), { name: 'ads.csv', data: Buffer.from(ads.csv(list), 'utf8') }]), name: `winniee-ads-${today()}.zip` };
   },
   'POST shoot': async (b) => {
     if (!d.piece(b.slug)) throw new Error('Which piece?');
-    const [w, h] = { feed: [1080, 1350], square: [1080, 1080], tall: [1080, 1920] }[b.shape] ?? [1080, 1350];
-    const num = (x, lo, hi, def) => Math.min(hi, Math.max(lo, Number.isFinite(Number(x)) ? Number(x) : def));
-    const o = { slug: b.slug, backdrop: String(b.backdrop).replace(/[^a-zA-Z]/g, ''), elevation: num(b.elevation, 12, 88, 60), azimuth: num(b.azimuth, -80, 80, 0), light: num(b.light, -180, 180, -35), zoom: num(b.zoom, 0.3, 1.2, 0.74), close: Boolean(b.close), w: b.draft ? w / 2 : w, h: b.draft ? h / 2 : h, ss: b.draft ? 1 : 1.5, draft: Boolean(b.draft) };
-    const jpg = await render.photoShoot(o);
-    if (b.draft) return { image: `data:image/jpeg;base64,${jpg.toString('base64')}` };
-    fs.mkdirSync(shotsDir, { recursive: true });
-    const name = `${b.slug}-${Date.now().toString(36)}.jpg`;
-    fs.writeFileSync(path.join(shotsDir, name), jpg);
+    const o = shootOf(b);
+    if (b.draft) return { image: `data:image/jpeg;base64,${(await render.photoShoot({ ...o, w: o.w / 2, h: o.h / 2, ss: 1, draft: true })).toString('base64')}` };
+    const name = await takeShot(o);
     return { name, shots: listShots() };
   },
+  // The same photo of another piece: its angle, its light and its cloth.
+  'POST shoot-like': async (b) => {
+    if (!d.piece(b.slug)) throw new Error('Which piece?');
+    const name = path.basename(String(b.src ?? ''));
+    let how = {};
+    try { how = JSON.parse(fs.readFileSync(path.join(shotsDir, name.replace(/\.jpg$/, '.json')), 'utf8')); } catch { /* taken before they remembered */ }
+    return { src: `/shots/${await takeShot(shootOf({ ...how, slug: b.slug }))}` };
+  },
+  'GET designs': () => designs(),
+  'POST design-save': (b) => {
+    const doc = clean(b.doc, d, SIZES);
+    if (!doc) throw new Error('Couldn’t read that post');
+    const list = designs();
+    const g = { id: `d${Date.now().toString(36)}`, name: String(b.name ?? '').trim().slice(0, 40) || 'My design', kind: doc.kind, format: format(b.format)?.id, params: b.params && typeof b.params === 'object' ? b.params : {}, caption: String(b.caption ?? '').slice(0, 2200), doc };
+    save('designs', [g, ...list].slice(0, 60));
+    tell({ type: 'state' });
+    return g;
+  },
+  'POST design-delete': (b) => { save('designs', designs().filter((x) => x.id !== b.id)); tell({ type: 'state' }); return {}; },
+  'GET media': () => media.list(),
+  'POST media-delete': (b) => {
+    if (items.some((it) => it.doc && docFiles(it.doc).includes(b.src)) || designs().some((g) => docFiles(g.doc).includes(b.src))) throw new Error('It’s used in a post');
+    media.remove(b.src);
+    return media.list();
+  },
+  'POST font-delete': (b) => { media.removeFont(b.family); d.fonts = media.fonts(); tell({ type: 'state' }); return d.fonts; },
+  'GET cloths': () => render.CLOTHS,
   'POST real-delete': (b) => {
     real.remove(b.slug, b.src);
     d.real = real.list();
@@ -284,7 +397,12 @@ const API = {
     return d.real;
   },
   'GET shots': () => listShots(),
-  'POST shot-delete': (b) => { fs.rmSync(path.join(shotsDir, path.basename(b.name)), { force: true }); return listShots(); },
+  'POST shot-delete': (b) => {
+    const f = path.basename(b.name);
+    if (items.some((it) => it.doc && docFiles(it.doc).includes(`/shots/${f}`))) throw new Error('It’s used in a post');
+    for (const x of [f, f.replace(/\.jpg$/, '.json')]) fs.rmSync(path.join(shotsDir, x), { force: true });
+    return listShots();
+  },
   'POST zip': async (b) => {
     const list = items.filter((x) => b.ids.includes(x.id));
     for (const it of list) await make(it.id);
@@ -305,10 +423,16 @@ const API = {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/', WEB],
 ];
-function serveFile(url, req, res) {
+async function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);
+  // A cloth's picture is made the first time it's wanted.
+  const c = p.match(/^\/cloth\/(\w+)\.jpg$/)?.[1];
+  if (c && render.CLOTHS.includes(c) && !fs.existsSync(path.join(media.CLOTH, `${c}.jpg`))) {
+    const jpg = await render.cloth(c).catch((e) => { console.error('[cloth]', e.message); return null; });
+    if (jpg) { fs.mkdirSync(media.CLOTH, { recursive: true }); fs.writeFileSync(path.join(media.CLOTH, `${c}.jpg`), jpg); }
+  }
   const [prefix, root] = ROOTS.find(([x]) => p.startsWith(x));
   const file = path.join(root, p === '/' ? 'index.html' : p.slice(prefix.length));
   if (!file.startsWith(root) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return void res.writeHead(404).end();
@@ -326,13 +450,13 @@ function serveFile(url, req, res) {
   fs.createReadStream(file).pipe(res);
 }
 
-/** A real photo or clip of a piece, sent as it is. */
-async function takeReal(url, req, res) {
-  const slug = url.searchParams.get('slug') ?? '', name = path.basename(url.searchParams.get('name') ?? '');
+/** A photo, clip or font, sent as it is: a real one of a piece, or the owner's own for any post. */
+async function takeFile(url, req, res) {
+  const what = url.pathname.slice(5), slug = url.searchParams.get('slug') ?? '', name = path.basename(url.searchParams.get('name') ?? '');
   const tmp = path.join(os.tmpdir(), `charcha-${process.pid}-${Date.now().toString(36)}${path.extname(name)}`);
   const say = (code, body) => res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   try {
-    if (!d.piece(slug)) throw new Error('Which piece?');
+    if (what === 'real' && !d.piece(slug)) throw new Error('Which piece?');
     let n = 0;
     const out = fs.createWriteStream(tmp);
     for await (const c of req) {
@@ -341,6 +465,13 @@ async function takeReal(url, req, res) {
     }
     out.end();
     await once(out, 'close');
+    if (what === 'media') return say(200, await media.add(tmp, name));
+    if (what === 'font') {
+      const family = media.addFont(tmp, name);
+      d.fonts = media.fonts();
+      tell({ type: 'state' });
+      return say(200, { family, fonts: d.fonts });
+    }
     await real.add(slug, tmp, name);
     d.real = real.list();
     tell({ type: 'state' });
@@ -367,8 +498,8 @@ const server = http.createServer(async (req, res) => {
     req.on('close', () => listeners.delete(res));
     return;
   }
-  if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res);
-  if (req.method === 'POST' && url.pathname === '/api/real') return takeReal(url, req, res);
+  if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
+  if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();
   try {

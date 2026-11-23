@@ -34,10 +34,10 @@ test('every format builds in every kind it supports, for many choices', () => {
   for (const f of FORMATS) for (const kind of f.kinds) for (let n = 0; n < 12; n++) {
     const it = create({ id: `t${n}-${f.id}`, date: '2026-12-10', time: '10:00', kind, formatId: f.id, d, settings: closed, pick: { day: d.days.find((x) => x.date > '2026-12-10') } });
     const spec = build(it, d, closed);
-    assert.ok(spec.scenes.length, f.id);
+    assert.ok(spec.doc.scenes.length, f.id);
     assert.ok(spec.slugs.every((s) => d.piece(s)), `${f.id} pieces`);
     assert.deepEqual(stops(problems(it, d, closed, prices)).map((p) => `${f.id}/${kind}: ${p.say}`), []);
-    if (kind === 'reel') assert.ok(spec.scenes.every((s) => s.beats), `${f.id} beats`);
+    if (kind === 'reel') assert.ok(spec.doc.scenes.every((s) => s.beats), `${f.id} beats`);
     if (kind !== 'story') assert.ok(spec.caption.length > 20 && (spec.caption.match(/#/g) ?? []).length <= 5, `${f.id} caption`);
   }
 });

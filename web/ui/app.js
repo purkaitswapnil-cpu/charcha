@@ -1,12 +1,20 @@
 // The app's screens.
-import { inr, photo } from '/shared/data.js';
+import { inr, knownPrices, photo } from '/shared/data.js';
 import { addDays, dayMonth, monthName, monthYear, range, weekday, weekdayName } from '/shared/dates.js';
 import { FORMATS, PILLARS, SIZES, create, build } from '/shared/formats.js';
+import { PALETTE, compile } from '/shared/doc.js';
+import { family, ink } from '/engine/layers.js';
 import { LIMITS } from '/shared/rules.js';
-import { app, btn, call, copy, drawInto, h, icon, post, save, seg, spec, start, thumb, toast, toggle, tryIt } from './core.js';
-import { KIND, openEditor, statusChip, toPhone, when } from './editor.js';
+import { app, btn, call, copy, docOf, h, icon, post, save, seg, start as load, thumb, toast, toggle, tryIt } from './core.js';
+import { cover1, fonts } from './controls.js';
+import { shelf, studioPanel } from './studio.js';
+import { KIND, openAd, openEditor, statusChip, toPhone, when } from './editor.js';
 
 const main = document.getElementById('view');
+const start = async () => { await load(); app.prices = knownPrices(app.d); app.palette = PALETTE; };
+const fileAt = (it, f) => `/out/${it.id.replace(/[^a-z0-9-]/gi, '_')}/${f}?${it.made.stamp}`;
+/** A post's first picture: the finished one if it's made. */
+const face = (it, w, cls = 'pic') => (it.ready && it.made ? h('img', { class: cls, src: fileAt(it, it.kind === 'reel' ? 'cover.jpg' : it.made.files[0]), alt: '', loading: 'lazy' }) : thumb(() => docOf(it), w, cls));
 const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['pieces', 'Pieces'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
 const top = (title, ...right) => h('header', { class: 'top' }, h('h1', {}, title), ...right);
 const S = () => app.state.settings;
@@ -17,8 +25,8 @@ const good = (it) => !it.problems.some((p) => p.stop);
 function card(it) {
   const src = `/out/${it.id.replace(/[^a-z0-9-]/gi, '_')}`;
   const pv = h('div', { class: 'pv', onclick: () => openEditor(it.id) },
-    it.kind === 'reel' && it.ready ? h('video', { class: 'pic', src: `${src}/reel.mp4?${it.made.stamp}`, poster: `${src}/cover.jpg?${it.made.stamp}`, muted: true, loop: true, playsInline: true, preload: 'none', onmouseenter: (e) => e.target.play().catch(() => {}), onmouseleave: (e) => e.target.pause() }) : thumb(() => spec(it), 432),
-    it.kind === 'reel' ? h('span', { class: 'play' }, icon('play')) : null);
+    it.kind === 'reel' && it.ready ? h('video', { class: 'pic', src: `${src}/reel.mp4?${it.made.stamp}`, poster: `${src}/cover.jpg?${it.made.stamp}`, muted: true, loop: true, playsInline: true, preload: 'none', onmouseenter: (e) => e.target.play().catch(() => {}), onmouseleave: (e) => e.target.pause() }) : face(it, 432),
+    it.kind === 'reel' ? h('span', { class: 'play' }, icon('play')) : null, h('span', { class: 'ed1' }, icon('edit'), 'Edit'));
   const bar = it.making !== null ? h('div', { class: 'bar', 'data-making': it.id }, h('i', { style: `width:${Math.round(it.making * 100)}%` })) : null;
   return h('article', { class: 'card' },
     h('div', { class: 'when' }, icon(it.kind), h('b', {}, it.time), h('span', { class: 'soft' }, it.name), statusChip(it)),
@@ -52,7 +60,7 @@ const openingNine = (e) => tryIt(async () => { const r = await post('opening', {
 
 /* ------------------------------ gallery ------------------------------ */
 
-const fileOf = (it, f) => `/out/${it.id.replace(/[^a-z0-9-]/gi, '_')}/${f}?${it.made.stamp}`;
+const fileOf = fileAt;
 /** Everything already made, ready to watch. */
 function gallery() {
   const done = app.state.items.filter((i) => i.ready && i.made && i.status !== 'skipped');
@@ -62,16 +70,16 @@ function gallery() {
   const reel = (it) => {
     const v = h('video', { src: fileOf(it, 'reel.mp4'), poster: fileOf(it, 'cover.jpg'), playsInline: true, loop: true, preload: 'none', onplay: () => { for (const o of document.querySelectorAll('main video')) if (o !== v) o.pause(); } });
     const b = h('button', { class: 'go', 'aria-label': `Play ${it.name}`, onclick: () => { v.controls = true; b.remove(); v.play(); } }, h('span', { class: 'play' }, icon('play')));
-    return h('figure', {}, h('div', { class: 'sl' }, v, b), under(it, `${Math.round(it.made.seconds)} s`));
+    return h('figure', {}, h('div', { class: 'sl' }, v, b, h('button', { class: 'ed1 on', onclick: () => openEditor(it.id) }, icon('edit'), 'Edit')), under(it, `${Math.round(it.made.seconds)} s`));
   };
   const pics = (it) => {
     let at = 0;
-    const img = h('img', { src: fileOf(it, it.made.files[0]), alt: it.name, loading: 'lazy' });
+    const img = h('img', { src: fileOf(it, it.made.files[0]), alt: it.name, loading: 'lazy', class: 'can', onclick: () => openEditor(it.id, { scene: at }) });
     const n = it.made.files.length;
     const dots = h('div', { class: 'dots' });
     const go = (to) => { at = (to + n) % n; img.src = fileOf(it, it.made.files[at]); dots.replaceChildren(...it.made.files.map((_, i) => h('i', { class: i === at ? 'on' : '' }))); };
     if (n > 1) go(0);
-    return h('figure', {}, h('div', { class: 'sl' }, img, n > 1 ? [h('button', { class: 'ar lf', 'aria-label': 'Previous', onclick: () => go(at - 1) }, icon('left')), h('button', { class: 'ar rt', 'aria-label': 'Next', onclick: () => go(at + 1) }, icon('right')), dots] : null), under(it, n > 1 ? `${n} pictures` : ''));
+    return h('figure', {}, h('div', { class: 'sl' }, img, h('button', { class: 'ed1 on', onclick: () => openEditor(it.id, { scene: at }) }, icon('edit'), 'Edit'), n > 1 ? [h('button', { class: 'ar lf', 'aria-label': 'Previous', onclick: () => go(at - 1) }, icon('left')), h('button', { class: 'ar rt', 'aria-label': 'Next', onclick: () => go(at + 1) }, icon('right')), dots] : null), under(it, n > 1 ? `${n} pictures` : ''));
   };
   const group = (title, list, draw) => (list.length ? h('section', {}, h('h2', {}, `${title} · ${list.length}`), h('div', { class: 'made' }, list.map(draw))) : null);
   return [top('Gallery'), group('Reels', done.filter((i) => i.kind === 'reel'), reel), group('Posts', done.filter((i) => i.kind === 'post'), pics), group('Stories', done.filter((i) => i.kind === 'story'), pics)];
@@ -83,7 +91,7 @@ const month = { from: null, mode: 'cal' };
 const monday = (iso) => addDays(iso, -((weekday(iso) + 6) % 7));
 function tile(it, w = 130) {
   return h('button', { class: `it ${it.status} ${good(it) ? '' : 'bad'}`, title: `${it.time} ${it.name}`, 'aria-label': `${when(it)} ${it.name}`, draggable: it.status !== 'posted', ondragstart: (e) => e.dataTransfer.setData('text/plain', it.id), onclick: () => openEditor(it.id) },
-    it.kind === 'reel' && it.ready ? h('img', { src: fileOf(it, 'cover.jpg'), alt: '', loading: 'lazy' }) : thumb(() => spec(it), w, ''), h('span', { class: 'st' }), h('span', { class: 'k' }, icon(it.kind)));
+    face(it, w, ''), h('span', { class: 'st' }), h('span', { class: 'k' }, icon(it.kind)));
 }
 function monthView() {
   const t = app.state.today;
@@ -128,57 +136,31 @@ function make() {
   const list = FORMATS.filter((f) => f.kinds.includes(makeAt.kind));
   const day = app.d.days.find((x) => x.date >= makeAt.date);
   const pieces = h('select', { style: 'width:220px', 'aria-label': 'Piece', onchange: (e) => { makeAt.slug = e.target.value || null; app.draw(); } }, h('option', { value: '' }, 'Any piece'), app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === makeAt.slug }, `${p.name}, ${inr(p.price)}`)));
+  const mine = h('div', { class: `fmt ${makeAt.kind === 'post' ? '' : 'tall'}` });
+  call('GET', 'designs').then((list) => {
+    const own = list.filter((g) => g.kind === makeAt.kind);
+    if (!own.length) return;
+    mine.before(h('h2', { style: 'margin:0 0 12px' }, 'My designs'));
+    mine.after(h('h2', { style: 'margin:30px 0 12px' }, 'Ideas'));
+    mine.replaceChildren(...own.map((g) => h('div', { class: 'own1' }, h('button', { onclick: async (e) => { const it = await tryIt(() => post('new', { design: g.id, date: makeAt.date, slugs: makeAt.slug ? [makeAt.slug] : [] }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } } }, thumb(() => (makeAt.slug ? { ...g.doc, slots: [makeAt.slug, ...g.doc.slots.slice(1)] } : g.doc), 260), h('span', {}, g.name)), h('button', { class: 'x', 'aria-label': 'Delete design', onclick: async () => { if (confirm(`Delete ${g.name}?`)) { await post('design-delete', { id: g.id }); app.draw(); } } }, icon('x')))));
+  });
   const params = (f) => (makeAt.slug ? Object.fromEntries(f.fields.filter((x) => x.type === 'piece' && x.key !== 'b').map((x) => [x.key, makeAt.slug])) : {});
   return [
     top('Make', seg(Object.entries(KIND), makeAt.kind, (v) => { makeAt.kind = v; app.draw(); }), pieces, h('input', { type: 'date', style: 'width:160px', value: makeAt.date, 'aria-label': 'Date', onchange: (e) => { makeAt.date = e.target.value || app.state.today; } })),
-    h('div', { class: `fmt ${makeAt.kind === 'post' ? '' : 'tall'}` }, list.map((f) => h('button', { onclick: async (e) => { const it = await tryIt(() => post('new', { format: f.id, kind: makeAt.kind, date: makeAt.date, params: params(f) }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } } },
-      thumb(() => build(create({ id: `make-${f.id}-${makeAt.slug ?? ''}`, date: makeAt.date, time: '10:00', kind: makeAt.kind, formatId: f.id, d: app.d, settings: S(), params: params(f), pick: { day, date: makeAt.date } }), app.d, S()), 260), h('span', {}, f.name)))),
+    mine, h('div', { class: `fmt ${makeAt.kind === 'post' ? '' : 'tall'}` }, list.map((f) => h('button', { onclick: async (e) => { const it = await tryIt(() => post('new', { format: f.id, kind: makeAt.kind, date: makeAt.date, params: params(f) }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } } },
+      thumb(() => build(create({ id: `make-${f.id}-${makeAt.slug ?? ''}`, date: makeAt.date, time: '10:00', kind: makeAt.kind, formatId: f.id, d: app.d, settings: S(), params: params(f), pick: { day, date: makeAt.date } }), app.d, S()).doc, 260), h('span', {}, f.name)))),
   ];
 }
 
 /* ------------------------------ studio ------------------------------ */
 
-const ST = { slug: null, backdrop: 'ivory', elevation: 58, azimuth: 0, light: -35, zoom: 0.76, close: false, shape: 'feed', img: null, busy: false };
-const BACK = { ivory: '#f1ebe2', stone: '#e8dfd3', blush: '#ead6d0', roseSilk: '#e3c6c0', maroonSilk: '#6a2a38', handloomPlain: '#efe8dc', handloomIvory: '#d9cdb4', linenStone: '#e0d6c8' };
-let draftTimer, draftN = 0;
 function studio() {
-  ST.slug ??= app.d.live[0].slug;
-  const img = h('img', { alt: '', src: ST.img ?? '' });
-  if (!ST.img) img.style.visibility = 'hidden';
-  const wait = h('div', { class: 'bar', style: 'position:absolute;left:20px;right:20px;bottom:10px;visibility:hidden' }, h('i', { style: 'width:60%' }));
-  const draft = () => {
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(async () => {
-      const n = ++draftN;
-      wait.style.visibility = 'visible';
-      const r = await tryIt(() => post('shoot', { ...ST, img: undefined, draft: true }));
-      if (n !== draftN) return;
-      wait.style.visibility = 'hidden';
-      if (r) { ST.img = r.image; img.src = r.image; img.style.visibility = 'visible'; }
-    }, 180);
-  };
-  const slider = (label, key, min, max, step = 1) => h('label', { class: 'f' }, label, h('input', { type: 'range', min, max, step, value: ST[key], oninput: (e) => { ST[key] = Number(e.target.value); draft(); } }));
-  const gallery = h('div', { class: 'shots' });
-  const paint = (list) => gallery.replaceChildren(...list.map((n) => h('div', {}, h('img', { src: `/shots/${n}`, loading: 'lazy', alt: n }), h('div', { class: 'row' },
-    btn('', 'post', async (e) => { const slug = app.d.live.find((p) => n.startsWith(`${p.slug}-`))?.slug; const it = await tryIt(() => post('new', { format: 'macro', kind: 'post', params: { slug, src: `/shots/${n}` } }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } }, '', { name: 'Make a post' }),
-    h('a', { class: 'btn ic', href: `/shots/${n}?save=${n}`, 'aria-label': 'Save' }, icon('down')),
-    btn('', 'trash', async () => paint(await post('shot-delete', { name: n })), '', { name: 'Delete' })))));
-  call('GET', 'shots').then(paint);
-  const sw = h('div', { class: 'sw' });
-  const paintSw = () => sw.replaceChildren(...Object.entries(BACK).map(([k, c]) => h('button', { class: ST.backdrop === k ? 'on' : '', style: `background:${c}`, title: k, 'aria-label': k, onclick: () => { ST.backdrop = k; paintSw(); draft(); } })));
-  paintSw();
-  const redraw = () => { ST.img = null; app.draw(); };
-  draft();
-  return [
-    top('Studio'),
-    h('div', { class: 'studio' }, h('div', { class: 'big' }, img, wait),
-      h('div', { class: 'col' },
-        h('select', { 'aria-label': 'Piece', onchange: (e) => { ST.slug = e.target.value; draft(); } }, app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === ST.slug }, p.name))),
-        h('div', { class: 'row' }, seg([['feed', '4:5'], ['square', '1:1'], ['tall', '9:16']], ST.shape, (v) => { ST.shape = v; redraw(); }), seg([[false, 'Whole'], [true, 'Close']], ST.close, (v) => { ST.close = v; ST.zoom = v ? 0.92 : 0.76; redraw(); })),
-        sw, slider('Height', 'elevation', 14, 86), slider('Turn', 'azimuth', -70, 70), slider('Light', 'light', -160, 160), slider('Size', 'zoom', 0.35, 1.1, 0.01),
-        btn('Shoot', 'studio', async (e) => { const r = await tryIt(() => post('shoot', { ...ST, img: undefined }), e.currentTarget); if (r) { paint(r.shots); toast('Saved'); } }, 'go'))),
-    gallery,
-  ];
+  const s = shelf(async (n, el) => {
+    const slug = app.d.live.find((p) => n.startsWith(`${p.slug}-`))?.slug;
+    const it = await tryIt(() => post('new', { format: 'macro', kind: 'post', params: { slug, src: `/shots/${n}` } }), el);
+    if (it) { await app.refresh(); openEditor(it.id); }
+  });
+  return [top('Studio'), studioPanel({ onShot: (src, shots) => s.paint(shots) }), s.el];
 }
 
 /* ------------------------------ pieces ------------------------------ */
@@ -216,6 +198,11 @@ function pieces() {
 /* ------------------------------ ads ------------------------------ */
 
 const AD = { data: null, at: 0, focus: {} };
+/** An ad's picture: as made, or as edited. */
+function adPic(a, size) {
+  const key = a.keys[size], made = () => AD.data.docs[key] ?? compile({ kind: size, size: SIZES[size], scenes: [{ ...a.scene, i: 0 }] }, app.d);
+  return h('button', { class: 'adp', title: 'Edit', 'aria-label': `Edit ${a.name}`, onclick: () => openAd({ key, name: a.name, doc: made(), edited: Boolean(AD.data.docs[key]), fresh: () => compile({ kind: size, size: SIZES[size], scenes: [{ ...a.scene, i: 0 }] }, app.d), done: () => { AD.data = null; if (app.view === 'ads') app.draw(); } }) }, thumb(made, size === 'ad-feed' ? 260 : 200), size === 'ad-feed' ? h('span', { class: 'ed1 on' }, icon('edit'), 'Edit') : null);
+}
 function adsView() {
   const load = async () => { AD.data = await tryIt(() => post('ads', { focus: AD.focus })); if (app.view === 'ads') app.draw(); };
   if (!AD.data) { load(); return [top('Ads')]; }
@@ -228,7 +215,7 @@ function adsView() {
     AD.data.before.length ? h('div', { class: 'row', style: 'margin-bottom:16px' }, AD.data.before.map((x) => h('span', { class: 'chip bad' }, x))) : null,
     h('div', { class: 'row', style: 'margin-bottom:18px' }, seg(AD.data.campaigns.map((x, i) => [i, x.name]), AD.at, (v) => { AD.at = v; app.draw(); }), h('span', { class: 'soft' }, c.audience)),
     h('div', { class: 'adlist' }, c.ads.map((a) => {
-      const p = h('div', { class: 'p' }, ['ad-feed', 'ad-square', 'ad-tall'].map((size) => thumb(() => ({ kind: size, size: SIZES[size], scenes: [{ ...a.scene, i: 0 }] }), size === 'ad-feed' ? 260 : 200)));
+      const p = h('div', { class: 'p' }, ['ad-feed', 'ad-square', 'ad-tall'].map((size) => adPic(a, size)));
       const field = (label, key, n, area) => {
         const cnt = h('span', {}, count(a[key], n));
         return h('label', { class: 'f' }, h('span', {}, label, cnt), h(area ? 'textarea' : 'input', { ...(area ? { rows: 2 } : { type: 'text' }), value: a[key], oninput: (e) => { a[key] = e.target.value; cnt.replaceChildren(count(a[key], n)); } }));
@@ -266,6 +253,19 @@ function replies() {
 
 /* ------------------------------ setup ------------------------------ */
 
+/** The fonts and colours of everything that is made. */
+function brandCard() {
+  const doc = { style: {} }, look = () => app.d.look ?? {};
+  const set = async (p) => {
+    const next = { ...look(), ...p };
+    await tryIt(async () => { await post('settings', { look: next }); await start(); app.draw(); });
+  };
+  return h('div', { class: 'card' }, h('h2', {}, 'Brand'),
+    fonts('Headings', family(doc, app.d, 'head'), (v) => set({ head: v }), { brand: false, shown: (f) => family(doc, app.d, f) }), fonts('Text', family(doc, app.d, 'body'), (v) => set({ body: v }), { brand: false, shown: (f) => family(doc, app.d, f) }),
+    h('div', { class: 'pals' }, Object.keys(PALETTE).map((k) => h('label', { class: 'pal', title: k }, h('input', { type: 'color', value: ink(doc, app.d, k), onchange: (e) => set({ colors: { ...(look().colors ?? {}), [k]: e.target.value } }) }), h('span', {}, k)))),
+    Object.keys(look()).length ? btn('Back to Winniee’s', 'auto', () => tryIt(async () => { await post('settings', { look: {} }); await start(); app.draw(); })) : null);
+}
+
 function setup() {
   const s = S(), on = app.state.on;
   const set = (patch) => tryIt(async () => { await post('settings', patch); await app.refresh(); });
@@ -284,6 +284,7 @@ function setup() {
         h('div', { class: 'line' }, 'Pause', toggle(s.paused, (v) => set({ paused: v }), 'Pause')),
         ...['reel', 'post', 'story'].map((k) => h('div', { class: 'line' }, h('span', { style: 'flex:1' }, `${{ reel: 'Reels', post: 'Posts', story: 'Stories' }[k]} a week`), num(k), time(k))),
         h('div', { class: 'line' }, 'Hinglish', toggle(s.hinglish, (v) => set({ hinglish: v }), 'Hinglish'))),
+      brandCard(),
       h('div', { class: 'card' }, h('h2', {}, 'Content'), ...Object.entries(PILLARS).map(([k, l]) => h('div', { class: 'line' }, l, toggle(s.styles[k], (v) => set({ styles: { ...s.styles, [k]: v } }), l)))),
       h('div', { class: 'card con' }, h('h2', {}, 'Connections'),
         con('Winniee site', on.winniee, 'WINNIEE_DIR'), con('Pictures', on.draw, 'Playwright in the site’s node_modules'), con('Reels', on.video, 'pip install imageio-ffmpeg'), con('Music', on.music, 'SOUNDFONT'),
@@ -332,4 +333,4 @@ new EventSource('/api/events').onmessage = (m) => {
   }
 };
 window.addEventListener('hashchange', () => { const v = location.hash.slice(1); if (DRAW[v] && v !== app.view) app.go(v); });
-export { photo, drawInto };
+void photo;

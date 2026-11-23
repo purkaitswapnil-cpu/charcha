@@ -10,7 +10,7 @@ Double-click **Start Charcha.cmd**. It opens http://localhost:4848. Keep the bla
 
 1. **Month → Fill 30 days.** Ideas appear for every day: reels, posts, stories.
 2. **Today → Make the week.** Pictures and reels are made for the next seven days (about a minute a reel).
-3. Open any post to change the piece, words, photo, music, caption, date. **Approve** it.
+3. Open any post and change anything (see Editing). **Approve** it.
 4. **Phone** shows a QR code: scan it on the same Wi-Fi, save the file, copy the caption, post. Tap **Posted**. If the phone can't open it, Windows is blocking it: use **Save file**, or connect Telegram (below).
 
 New account first: **Month → Profile → Make the first nine**, and copy the bio.
@@ -20,14 +20,35 @@ New account first: **Month → Profile → Make the first nine**, and copy the b
 | Today | What goes out this week |
 | Gallery | Everything already made: play it, swipe it, save it |
 | Month | Five weeks, drag to move; Profile shows your Instagram grid before it exists |
-| Make | One post, reel or story from scratch |
+| Make | One post, reel or story from scratch, or from one of your own designs |
 | Studio | New photos of any piece from its 3D model (the first one takes about 15 seconds) |
 | Pieces | Drop real photos or clips on a piece. Until then it's a 3D placeholder |
-| Ads | Three campaigns of five ads, three sizes each, with text and tagged links, as a ZIP |
+| Ads | Three campaigns of five ads, three sizes each, with text and tagged links, as a ZIP. Click a picture to edit it |
 | Replies | Paste a DM, get an answer with true prices and dates. Red means you answer it yourself |
-| Setup | Orders open or closed, how often to post, what's connected |
+| Setup | Orders open or closed, brand fonts and colours, how often to post, what's connected |
 
 Switch **Setup → Orders** to Open on the day ordering starts: until then nothing says "shop".
+
+## Editing
+
+Every post, story, reel and ad is made of layers. Click **Edit** (or the picture) and change any of them.
+
+| To | Do |
+| --- | --- |
+| Put in another piece | Click its picture at the top. Its photo, name, price, caption and 3D move all follow |
+| Choose 3D or 2D | Click the piece → **Look**: 3D, cut-out, close-up, styled, on her, a studio photo, your own photo or clip |
+| Shoot it for this post | **Look → Shoot**. On a later swap the studio shoots the new piece the same way |
+| Change how it moves | **Move**, or **Turn it** and drag it on the picture (wheel for size). Start and End set the two ends |
+| Change words | Double-click them. **Name · price** adds words that follow the piece |
+| Font, colour, size | In the panel. **Post → Style** changes the whole post; **Use for everything** or **Setup → Brand** changes the brand. Add your own font files |
+| Background | **Picture**: colour, blend, photo or cloth |
+| Add | Text, piece, photo, shape, together, gift box, card, list, chat, arrow on the left; or drop or paste a picture |
+| Arrange | Drag, resize, tilt, align, reorder, hide, lock. Arrow keys nudge. Ctrl+Z, Ctrl+C, Ctrl+V (also between posts), Ctrl+D |
+| Pictures in the post | The strip: drag to reorder, copy, delete, **+** for a new one |
+| Reel timing | Beats per picture, how each layer comes in and goes, when it's on show. Space plays |
+| Keep it | **Post → Save as design**: it's in Make for any piece |
+
+The first change makes the post its own. **Start over** goes back to the idea.
 
 ## Real products
 
@@ -54,7 +75,7 @@ The laptop must be on and Charcha open at posting time. Anything more than three
 
 ## How it works
 
-It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. One drawing engine (`web/engine`) makes the preview and the final file, so what you approve is what you get. Reels are live 3D (`stage3d.js`), under a minute each in most cases. Plans are in `data/`, files in `out/`.
+It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. A post is a document of layers (`web/shared/doc.js`); formats only make the first one. One drawing engine (`web/engine/layers.js`) makes the preview and the final file, so what you approve is what you get. 3D (`stage3d.js`) is drawn over whatever is behind it, and its camera moves (`web/shared/poses.js`) are fitted to any piece. Plans are in `data/`, files in `out/`.
 
 `npm test` runs the checks. `docs/findings.md` says how Scalio works, which GitHub projects matter, and what was left out.
 
