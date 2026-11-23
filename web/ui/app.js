@@ -183,6 +183,7 @@ function studio() {
 
 /* ------------------------------ pieces ------------------------------ */
 
+const WHY = { busy: 'Not on a plain sheet: used whole', coloured: 'Coloured sheet: used whole', pale: 'Too pale for its sheet: used whole', dark: 'Too dark: used whole', empty: 'Nothing found: used whole' };
 /** Each piece: its 3D stand-in, until real photos or clips are dropped on it. */
 function pieces() {
   const real = app.d.real ?? {};
@@ -205,7 +206,7 @@ function pieces() {
       ondrop: (e) => { e.preventDefault(); el.classList.remove('drop'); send(p.slug, [...e.dataTransfer.files]); } },
     h('img', { class: 'pic', src: list[0] ? (list[0].clip ? list[0].poster : list[0].src) : photo.thumb(p.slug), alt: p.name, loading: 'lazy' }),
     h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: list.length ? 'chip ok' : 'chip' }, list.length ? `Real · ${list.length}` : 'Placeholder')),
-    list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : null, h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
+    list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : m.lift ? h('span', { class: 'k', title: 'Lifted off its sheet' }, icon('check')) : m.why ? h('span', { class: 'k no', title: WHY[m.why] }, '!') : null, h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
     btn('Add photos or clips', 'make', () => pick.click()), pick);
     return el;
   };

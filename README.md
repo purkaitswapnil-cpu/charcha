@@ -31,7 +31,9 @@ Switch **Setup → Orders** to Open on the day ordering starts: until then nothi
 
 ## Real products
 
-The pieces on the site now are placeholders, so reels use their 3D models. When you have the real ones, open **Pieces** and drop photos (JPG, PNG, WebP) or clips (MP4, MOV) on each. Posts, stories, reels and ads switch to them; made files are made again. New products appear once they're on the site (**Setup → Sync**), with their shop photo until you add your own.
+The pieces on the site now are placeholders, so reels use their 3D models. When you have the real ones, open **Pieces** and drop photos (JPG, PNG, WebP) or clips (MP4, MOV) on each. Posts, stories, reels and ads switch to them; made files are made again.
+
+**How to shoot:** lay the piece on a plain white or cream sheet near a window, phone straight above, whole piece in the frame with some sheet all round. Charcha takes the piece off the sheet with its own pixels and shadow (a ✓ on the photo), puts the colours right, and sets it on your brand's grounds, in moving shots, or on silk and linen in **Studio**. Nothing is redrawn. A photo on cloth, on the model or on a busy table is used whole (a !), and so is a white piece on white paper. Add one or two of those and a short clip as well: reels cut between them. New products appear once they're on the site (**Setup → Sync**), with their shop photo until you add your own.
 
 **Post now**, Autopilot and timed Telegram sends refuse anything with a placeholder, and anything with the model, who was photographed wearing placeholders.
 

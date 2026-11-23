@@ -113,6 +113,51 @@ export function clip(src) {
   }
   return clips.get(src);
 }
+/** A real piece off its sheet, cropped to it: set onto any light ground like the rest. */
+export async function liftCut({ src, box }) {
+  if (!cuts.has(src)) {
+    cuts.set(src, (async () => {
+      const img = await image(src);
+      const pad = 0.05, top = box[1] < 0.045;
+      const x0 = Math.max(0, box[0] - pad), y0 = top ? 0 : Math.max(0, box[1] - pad), x1 = Math.min(1, box[2] + pad), y1 = Math.min(1, box[3] + pad * 1.4);
+      const W = Math.round((x1 - x0) * img.naturalWidth), H = Math.round((y1 - y0) * img.naturalHeight);
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const g = c.getContext('2d');
+      g.drawImage(img, x0 * img.naturalWidth, y0 * img.naturalHeight, W, H, 0, 0, W, H);
+      // Its shadow fades out before the crop's edge, and a chain fades up.
+      const fade = (x, y, w, h, a, b) => { const gr = g.createLinearGradient(...a, ...b); gr.addColorStop(0, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, y, w, h); };
+      const e = Math.round(Math.min(W, H) * 0.06), t = top ? Math.round(H * 0.18) : e;
+      fade(0, 0, e, H, [0, 0], [e, 0]);
+      fade(W - e, 0, e, H, [W, 0], [W - e, 0]);
+      fade(0, 0, W, t, [0, 0], [0, t]);
+      fade(0, H - e, W, e, [0, H], [0, H - e]);
+      return { c, W, H, top };
+    })());
+  }
+  return cuts.get(src);
+}
+const laid = new Map();
+/** The whole lifted photo on a plain ground, as if it had been shot there. */
+export async function onGround({ src }, color) {
+  const key = `${src}|${color}`;
+  if (!laid.has(key)) {
+    laid.set(key, (async () => {
+      const img = await image(src);
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const g = c.getContext('2d');
+      g.fillStyle = color;
+      g.fillRect(0, 0, c.width, c.height);
+      g.globalCompositeOperation = 'multiply';
+      g.drawImage(img, 0, 0);
+      return c;
+    })());
+  }
+  return laid.get(key);
+}
 /** A real photo in place of a cut-out: drawn as a photo, not set onto the ground. */
 export async function realCut(src) {
   const c = await image(src);

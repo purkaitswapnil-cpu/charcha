@@ -23,7 +23,7 @@ function world() {
   const scene = new THREE.Scene();
   scene.environment = envTex;
   scene.environmentIntensity = 0.9;
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial());
   floor.receiveShadow = true;
   const key = new THREE.DirectionalLight('#fff8f0', 2.1);
   key.castShadow = true;
@@ -56,10 +56,40 @@ const boxOf = (obj) => {
 };
 const corners = (b) => [b.min.x, b.max.x].flatMap((x) => [b.min.y, b.max.y].flatMap((y) => [b.min.z, b.max.z].map((z) => new THREE.Vector3(x, y, z))));
 
-const pieces = new Map();
-export const has = (slug) => Boolean(PRODUCTS[slug]);
+const pieces = new Map(), flats = new Map();
+export const has = (slug) => flats.has(slug) || Boolean(PRODUCTS[slug]);
+/** A real piece lifted off its sheet, lying on the set: its own pixels and shadow, on our ground. */
+export function photo(slug, { src, el, box }) {
+  if (flats.get(slug)?.src === src) return;
+  const W = el.naturalWidth, H = el.naturalHeight, top = box[1] < 0.045;
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const q = cv.getContext('2d');
+  q.drawImage(el, 0, 0);
+  if (top) {
+    const gr = q.createLinearGradient(0, 0, 0, H * 0.16);
+    gr.addColorStop(0, '#fff');
+    gr.addColorStop(1, 'rgba(255,255,255,0)');
+    q.fillStyle = gr;
+    q.fillRect(0, 0, W, H * 0.16);
+  }
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const bw = (box[2] - box[0]) * W, bh = (box[3] - box[1]) * H, k = 8 / Math.max(bw, bh);
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W * k, H * k).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, toneMapped: false }));
+  mesh.position.set((0.5 - (box[0] + box[2]) / 2) * W * k, 0.02, (0.5 - (box[1] + box[3]) / 2) * H * k);
+  const holder = new THREE.Group();
+  holder.add(mesh);
+  const b = corners(new THREE.Box3(new THREE.Vector3((-bw * k) / 2, 0, (-bh * k) / 2), new THREE.Vector3((bw * k) / 2, 0.05, (bh * k) / 2)));
+  flats.set(slug, { src, pc: { holder, all: b, detail: b, size: 8, chain: top, flat: true } });
+}
+/** Takes lifted photos off again (a piece that lost its photos goes back to its model). */
+export const clear = () => flats.clear();
 /** A piece, centred on its own middle, with the corners of the whole and of its best part. */
 function piece(slug) {
+  if (flats.has(slug)) return flats.get(slug).pc;
   if (!pieces.has(slug)) {
     const p = PRODUCTS[slug]();
     const all = boxOf(p.focus ?? p.root), detail = boxOf(p.detail ?? p.root);
@@ -142,7 +172,7 @@ function draw(things, { key, pose, p, light, groundName, w, h, centre = [0, 0, 0
   s.cam.fov = o.fov;
   s.cam.aspect = w / h;
   s.cam.near = d * 0.05;
-  s.cam.far = d * 20;
+  s.cam.far = d * 90;
   s.cam.position.copy(target).addScaledVector(dir, d);
   s.cam.up.set(0, 1, 0);
   s.cam.lookAt(target);
@@ -167,14 +197,19 @@ const CAMS = {
   sweep: { part: 'all', el: [70, 54], az: [-18, 18], k: [0.86, 0.94], light: [-70, 40] },
   spin: { part: 'all', el: [52, 46], az: [0, 0], k: [0.84, 0.9], light: [-50, 10], it: (p) => ({ ry: lerp(-0.75, 0.6, p) }) },
   low: { part: 'all', el: [30, 24], az: [-34, 20], k: [0.88, 0.94], light: [-40, 50] },
+  lay: { part: 'all', el: [84, 70], az: [-13, 12], k: [0.88, 0.98], light: [-70, 40] },
+  drift: { part: 'all', el: [76, 84], az: [6, -6], k: [0.84, 0.95], light: [-40, 20], it: (p) => ({ ry: lerp(-0.2, 0.16, p) }) },
+  near: { part: 'all', el: [78, 66], az: [10, -8], k: [0.96, 1.08], light: [-60, 20] },
   sway: { part: 'all', el: [80, 76], az: [0, 0], k: [0.9, 0.97], light: [-30, 10], it: (p) => ({ y: 1.1, rz: Math.sin(lerp(-1.5, 1.7, p)) * 0.5, rx: 0.12 }) },
 };
 /** Moves that suit a piece, in order: a chain can't spin on the floor. */
-export const moves = (slug) => (piece(slug).chain ? ['sweep', 'sway', 'macro'] : /bangle|cuff/.test(slug) ? ['low', 'spin', 'sweep'] : /earrings|drops|hoops|studs/.test(slug) ? ['sway', 'sweep', 'macro'] : ['spin', 'sweep', 'low']);
+export const moves = (slug) => (piece(slug).flat ? ['lay', 'drift', 'lay'] : piece(slug).chain ? ['sweep', 'sway', 'macro'] : /bangle|cuff/.test(slug) ? ['low', 'spin', 'sweep'] : /earrings|drops|hoops|studs/.test(slug) ? ['sway', 'sweep', 'macro'] : ['spin', 'sweep', 'low']);
 
 /** One piece in a w × h picture, kept inside `rect` (px). p: 0–1 through the shot. */
 export function shot({ slug, cam = 'sweep', ground: g = 'champagne', p, w, h, rect, punch = 0 }) {
-  const o = CAMS[cam], pc = piece(slug);
+  const pc = piece(slug);
+  if (pc.flat && !['lay', 'drift', 'near'].includes(cam)) cam = cam === 'macro' ? 'near' : 'lay';
+  const o = CAMS[cam];
   const R = ndc(rect, w, h);
   const pose = (x) => {
     const it = o.it?.(x) ?? {};
@@ -182,7 +217,7 @@ export function shot({ slug, cam = 'sweep', ground: g = 'champagne', p, w, h, re
     return { points: pc[o.part].map((c) => c.clone().applyMatrix4(m)), el: rad(lerp(...o.el, x)), az: rad(lerp(...o.az, x)), fov: 24, aspect: w / h, rect: grow(R, lerp(...o.k, x)) };
   };
   return draw([set(pc.holder, o.it?.(p) ?? {})], {
-    key: `${slug}|${cam}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(...o.light, p), groundName: g, w, h, extent: Math.max(4, pc.size), push: 1 + 0.09 * punch,
+    key: `${slug}|${flats.get(slug)?.src ?? ''}|${cam}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(...o.light, p), groundName: g, w, h, extent: Math.max(4, pc.size), push: 1 + 0.09 * punch,
   });
 }
 
@@ -194,7 +229,8 @@ export function group({ slugs, ground: g = 'champagne', p, t, at, w, h, rect }) 
   const list = slugs.map((s) => ({ s, pc: piece(s) }));
   // A pendant's chain runs up out of the picture, so those go in the back row.
   const order = [...list].sort((a, b) => b.pc.chain - a.pc.chain);
-  const spots = SPOTS[list.length];
+  // On the right, so a chain doesn't cross the name at the top left.
+  const spots = list.length > 1 && order[0].pc.chain ? SPOTS[list.length].map(([x, z]) => [-x, z]) : SPOTS[list.length];
   const home = new Map(order.map((o, i) => [o.s, { x: spots[i][0], z: spots[i][1], s: Math.min(2, Math.max(0.75, 8.6 / o.pc.size)) }]));
   const R = ndc(rect, w, h);
   const pts = list.flatMap(({ s, pc }) => { const m = matrix(home.get(s)); return pc.all.map((c) => c.clone().applyMatrix4(m)); });
@@ -203,9 +239,10 @@ export function group({ slugs, ground: g = 'champagne', p, t, at, w, h, rect }) 
     const k = clamp((t - at[i] + 0.34) / 0.34);
     if (k <= 0) return [];
     const b = home.get(s), q = 1 - (1 - k) ** 2;
+    if (pc.flat) return [set(pc.holder, { ...b, z: b.z + (1 - q) * 18, ry: (1 - q) * 0.4 })];
     return [set(pc.holder, { ...b, y: (1 - q) * 11, ry: (1 - q) * 0.7, rx: (1 - q) * -0.25 })];
   });
-  return draw(things, { key: `g${slugs}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-60, 30, p), groundName: g, w, h, extent: 17 });
+  return draw(things, { key: `g${slugs}|${slugs.map((x) => flats.get(x)?.src ?? '')}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-60, 30, p), groundName: g, w, h, extent: 17 });
 }
 
 /* ------------------------------ gift box ------------------------------ */
@@ -244,7 +281,8 @@ function giftBox() {
   front.geometry.groups = front.geometry.groups.filter((x) => x.materialIndex !== 2 && x.materialIndex !== 3);
   body.add(front);
   // Tissue: crumpled sheets round the rim.
-  const n = makeNoise(5);
+  const n = makeNoise(5), sheets = new THREE.Group();
+  body.add(sheets);
   const paper = new THREE.MeshStandardMaterial({ color: '#fbf7ee', roughness: 0.95, side: THREE.DoubleSide, envMapIntensity: 0.5 });
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2;
@@ -260,7 +298,7 @@ function giftBox() {
     m.castShadow = m.receiveShadow = true;
     m.position.set(Math.cos(a) * B.w * 0.33, B.h - 0.25 + (i % 3) * 0.22, Math.sin(a) * B.d * 0.3);
     m.rotation.set(0.3, Math.PI / 2 - a, (i % 5 - 2) * 0.12, 'YXZ');
-    body.add(m);
+    sheets.add(m);
   }
   const lid = new THREE.Group();
   const top = solid(B.w + 0.6, 2.2, B.d + 0.6, green);
@@ -278,20 +316,42 @@ function giftBox() {
   knot.position.y = 1.4;
   knot.castShadow = true;
   lid.add(knot);
-  return (box = { B, body, lid });
+  return (box = { B, body, lid, sheets });
+}
+
+/** The box, still shut, turning a little. */
+export function shut({ ground: g = 'parchment', p, w, h, rect }) {
+  const { B, body, lid, sheets } = giftBox();
+  sheets.visible = false;
+  lid.position.set(0, B.h + 0.55, 0);
+  lid.rotation.set(0, 0, 0);
+  const R = ndc(rect, w, h);
+  const all = corners(new THREE.Box3(new THREE.Vector3(-B.w / 2 - 0.4, 0, -B.d / 2 - 0.4), new THREE.Vector3(B.w / 2 + 0.4, B.h + 4, B.d / 2 + 0.4)));
+  const pose = (x) => ({ points: all, el: rad(26), az: rad(lerp(-30, 22, x)), fov: 24, aspect: w / h, rect: R });
+  return draw([body, lid], { key: `s|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-48, -10, p), groundName: g, w, h, extent: 13, centre: [0, 3, 0] });
 }
 
 /** The box opens and the piece rises out of it, facing us. */
 export function open({ slug, ground: g = 'champagne', t, p, w, h, rect }) {
-  const { B, body, lid } = giftBox();
+  const { B, body, lid, sheets } = giftBox();
   const pc = piece(slug);
   const up = inOut((t - 0.05) / 0.75), rise = inOut((t - 0.45) / 1.1);
+  sheets.visible = true;
   lid.position.set(lerp(0, 3.6, up), lerp(B.h + 0.55, 1.6, inOut((t - 0.35) / 0.6)) + Math.sin(Math.PI * up) * 6.5, lerp(0, -10.5, up));
   lid.rotation.set(lerp(0, -0.62, up), lerp(0, 0.2, up), 0);
   const s = Math.min(2.3, Math.max(0.7, 8 / pc.size));
   const it = { y: lerp(0.5, B.h + pc.size * s * 0.5 + 1, rise), z: 0.4, rx: Math.PI / 2 - 0.16, rz: 0, ry: Math.sin(lerp(-1.1, 1.2, p)) * 0.34, s };
   const R = ndc(rect, w, h);
-  const all = [...corners(new THREE.Box3(new THREE.Vector3(-B.w / 2, 0, -B.d / 2), new THREE.Vector3(B.w / 2, B.h, B.d / 2))), new THREE.Vector3(0, B.h + pc.size * s + 1.4, 0)];
+  const round = corners(new THREE.Box3(new THREE.Vector3(-B.w / 2, 0, -B.d / 2), new THREE.Vector3(B.w / 2, B.h, B.d / 2)));
+  if (pc.flat) {
+    // A real piece lies in front of its box.
+    const at = { x: 0, z: B.d / 2 + 5.6, s: 1.05 };
+    const m = matrix(at);
+    const pts = [...round, new THREE.Vector3(0, B.h + 2.2, -2), ...pc.all.map((c) => c.clone().applyMatrix4(m))];
+    const pose = (x) => ({ points: pts, el: rad(lerp(46, 40, x)), az: rad(lerp(-16, -4, x)), fov: 24, aspect: w / h, rect: grow(R, lerp(0.97, 1.02, x)) });
+    return draw([body, lid, ...(rise > 0 ? [set(pc.holder, { ...at, z: at.z + (1 - rise) * 16 })] : [])], { key: `bf${slug}|${flats.get(slug).src}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-48, -18, p), groundName: g, w, h, extent: 17, centre: [0, 3, 3] });
+  }
+  const all = [...round, new THREE.Vector3(0, B.h + pc.size * s + 1.4, 0)];
   const pose = (x) => ({ points: all, el: rad(lerp(27, 22, x)), az: rad(lerp(-20, -7, x)), fov: 24, aspect: w / h, rect: grow(R, lerp(0.97, 1.02, x)) });
   return draw([body, lid, ...(rise > 0 ? [set(pc.holder, it)] : [])], { key: `b${slug}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-48, -18, p), groundName: g, w, h, extent: 15, centre: [0, 4, 0] });
 }
@@ -347,7 +407,7 @@ export function note({ slug, lines, size, shown, ground: g = 'champagne', t, p, 
   // A falling chain would cross the words, so a pendant slides in.
   const pts = [...[[-6.6, -6.3], [6.6, -6.3], [-6.6, 3.1], [6.6, 3.1]].map(([x, z]) => new THREE.Vector3(x, 0.4, z)), ...pc.all.map((v) => v.clone().applyMatrix4(m))];
   const pose = (x) => ({ points: pts, el: rad(lerp(74, 62, x)), az: rad(lerp(-7, 7, x)), fov: 24, aspect: w / h, rect: grow(R, lerp(0.97, 1.02, x)) });
-  return draw([c.mesh, ...(k > 0 ? [set(pc.holder, pc.chain ? { ...home, z: home.z + (1 - q) * 16 } : { ...home, y: (1 - q) * 9, rx: (1 - q) * -0.2 })] : [])], { key: `n${slug}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-55, 5, p), groundName: g, w, h, extent: 15, centre: [0, 0, 3] });
+  return draw([c.mesh, ...(k > 0 ? [set(pc.holder, pc.chain || pc.flat ? { ...home, z: home.z + (1 - q) * 16 } : { ...home, y: (1 - q) * 9, rx: (1 - q) * -0.2 })] : [])], { key: `n${slug}|${flats.get(slug)?.src ?? ''}|${w}x${h}|${R.map((x) => x.toFixed(2))}`, pose, p, light: lerp(-55, 5, p), groundName: g, w, h, extent: 15, centre: [0, 0, 3] });
 }
 
 /** Builds what a reel will need before its first frame. */

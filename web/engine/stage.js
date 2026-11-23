@@ -1,6 +1,6 @@
 // Runs in a hidden browser: draws finished pictures, and streams a reel's frames to the server.
 import { index } from '../shared/data.js';
-import { loadFonts } from './draw.js';
+import { image, loadFonts } from './draw.js';
 import { FPS, frame, prepareAll, seek, still, timeline } from './play.js';
 import { COVER } from './motion.js';
 
@@ -37,7 +37,11 @@ window.stills = async (spec, only) => {
   return out;
 };
 
-const three = () => import('./stage3d.js').catch((e) => { console.error('3D', e); return null; });
+const three = async () => {
+  const m = await import('./stage3d.js').catch((e) => { console.error('3D', e); return null; });
+  m?.clear();
+  return m;
+};
 
 /** A reel's cover: its first shot, finished. */
 window.cover = async (spec) => {
@@ -80,6 +84,10 @@ window.reel = async (spec, bpm, job) => {
 };
 
 /** A photo of a piece from its 3D model. */
-window.photoShoot = async (o) => (await import('./studio3d.js')).shot(o).split(',')[1];
+window.photoShoot = async (o) => {
+  await load();
+  const up = data.real?.[o.slug]?.find((m) => m.lift)?.lift;
+  return (await import('./studio3d.js')).shot(o, up ? { ...up, el: await image(up.src) } : null).split(',')[1];
+};
 
 ready.then(() => (window.ready = true));

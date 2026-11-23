@@ -127,7 +127,8 @@ let three = null;
 /** The live 3D, loaded the first time a reel is played. */
 async function live(slugs) {
   three ??= await import('/engine/stage3d.js').catch((e) => { console.error('3D', e); return null; });
-  for (const s of slugs) { three?.warm([s]); await new Promise((ok) => setTimeout(ok)); }
+  three?.clear();
+  for (const s of slugs.filter((x) => !app.d.real?.[x])) { three?.warm([s]); await new Promise((ok) => setTimeout(ok)); }
   return three;
 }
 /** Plays a reel's drawing (silent) in a canvas. Returns { el, stop, toggle }. */

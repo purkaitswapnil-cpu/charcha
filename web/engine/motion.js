@@ -6,22 +6,38 @@ import { arrow, bg, drift, mark, prog, title } from './parts.js';
 export const M = {};
 const groundOf = (s) => (THEME[s.theme] && s.theme !== 'forest' ? s.theme : 'parchment');
 const full = (e) => ({ x: 0, y: 0, w: e.w, h: e.h });
-const isChain = (e, slug) => Boolean(e.three?.chain(slug)) && !e.a.real?.[slug];
+const isChain = (e, slug, set) => {
+  if (whole(e, slug, set)) return false;
+  const up = lifted(e, slug);
+  if (up) e.three.photo(slug, up);
+  return Boolean(e.three?.chain(slug));
+};
 /** Can this scene move? Every piece in it needs a 3D model or something real. */
 export const canMove = (s, e) => Boolean(M[s.scene]) && [s.slug, s.a, s.b, ...(s.pieces ?? [])].filter(Boolean).every((x) => e.three?.has(x) || e.a.real?.[x]);
 
-/** Draws a piece over a rectangle, kept inside `keep`. Returns true when it is the real thing. */
-function show(g, e, slug, r, { keep = r, cam, ground, p, punch = 0, n = 0, zoom = 0 }) {
-  const real = e.a.real?.[slug];
-  if (real) {
-    const m = real[n % real.length];
-    cover(g, m.el, r.x, r.y, r.w, r.h, { zoom: 1.02 + 0.07 * p + 0.05 * punch + zoom });
-    return true;
+/** A real piece off its sheet can stand on our set, like a 3D one. */
+const lifted = (e, slug) => (e.three ? e.a.real?.[slug]?.find((m) => m.lift)?.lift : null);
+/** Clips, and photos that are more than a piece on a sheet. */
+const pictures = (e, slug) => e.a.real?.[slug]?.filter((m) => m.clip || !m.lift) ?? [];
+/** Is it shown as a picture filling its space? set: this scene stands pieces on a ground. */
+const whole = (e, slug, set) => Boolean(e.a.real?.[slug]) && (set ? !lifted(e, slug) : pictures(e, slug).length > 0 || !lifted(e, slug));
+const CUT = 1.15;
+/** Draws a piece over a rectangle, kept inside `keep`. */
+function show(g, e, slug, r, { keep = r, cam, ground, p, punch = 0, n = 0, set = false }) {
+  if (whole(e, slug, set)) {
+    const own = pictures(e, slug), list = own.length ? own : e.a.real[slug];
+    // Several pictures of one piece: a cut every second or so, each moving its own way.
+    const k = list.length > 1 ? Math.floor(e.t / CUT) : 0, m = list[(n + k) % list.length];
+    const q = list.length > 1 ? (e.t % CUT) / CUT : p, kick = list.length > 1 ? 1 - ease((e.t % CUT) / 0.3) : punch;
+    const way = (n + k) % 3;
+    cover(g, m.el, r.x, r.y, r.w, r.h, m.clip ? { zoom: 1 + 0.04 * kick } : { zoom: (way === 1 ? 1.12 - 0.08 * q : 1.04 + 0.08 * q) + 0.04 * kick, shift: [way === 2 ? (q - 0.5) * 0.05 : 0, way === 0 ? (0.5 - q) * 0.03 : 0] });
+    return;
   }
+  const up = lifted(e, slug);
+  if (up) e.three.photo(slug, up);
   const w = Math.round(r.w), h = Math.round(r.h);
   const c = e.three.shot({ slug, cam, ground, p, punch, w, h, rect: { x: keep.x - r.x, y: keep.y - r.y, w: keep.w, h: keep.h } });
   g.drawImage(c, r.x, r.y, r.w, r.h);
-  return false;
 }
 /** Darkens a photo behind words. */
 function shade(g, e, from, to) {
@@ -31,8 +47,11 @@ function shade(g, e, from, to) {
   g.fillStyle = gr;
   g.fillRect(0, Math.min(from, to), e.w, Math.abs(to - from));
 }
-const isReal = (e, slug) => Boolean(e.a.real?.[slug]);
-const cams = (e, slug) => (e.three?.has(slug) ? e.three.moves(slug) : ['sweep']);
+const cams = (e, slug) => {
+  const up = lifted(e, slug);
+  if (up) e.three.photo(slug, up);
+  return e.three?.has(slug) ? e.three.moves(slug) : ['sweep'];
+};
 const punch = (e, t = e.t) => 1 - ease(t / 0.42);
 
 /** Name, line and price, measured from the bottom up. */
@@ -57,11 +76,11 @@ M.piece = (g, s, e) => {
   const list = cams(e, s.slug);
   const b = words(g, s, e);
   const y = e.s.t * 0.62;
-  const real = isReal(e, s.slug);
+  const real = whole(e, s.slug, true);
   const th = THEME[groundOf(s)];
   // A real photo keeps clear of the words: it has the space above them.
   bg(g, e, th);
-  show(g, e, s.slug, real ? { x: 0, y: 0, w: e.w, h: Math.round(b.top - 60 * e.u) } : full(e), { keep: { x: e.s.x * 0.5, y, w: e.w - e.s.x, h: b.top - y - 60 * e.u }, cam: list[(s.i ?? 0) % list.length], ground: groundOf(s), p: drift(e), punch: punch(e), n: s.i ?? 0 });
+  show(g, e, s.slug, real ? { x: 0, y: 0, w: e.w, h: Math.round(b.top - 60 * e.u) } : full(e), { keep: { x: e.s.x * 0.5, y, w: e.w - e.s.x, h: b.top - y - 60 * e.u }, cam: list[(s.i ?? 0) % list.length], ground: groundOf(s), p: drift(e), punch: punch(e), n: s.i ?? 0, set: true });
   if (real && (s.n || s.letter)) shade(g, e, 0, 560 * e.u);
   if (s.n) line(g, String(s.n), serif(500, true), 118 * e.u, e.s.x, e.s.t + 72 * e.u, { color: real ? C.parchment : th.accent, alpha: prog(e, 0.02) });
   if (s.letter) line(g, s.letter, serif(600), 160 * e.u, e.s.x, e.s.t + 108 * e.u, { color: real ? C.parchment : th.accent, alpha: prog(e, 0.02) });
@@ -77,7 +96,7 @@ M.turn = (g, s, e) => {
   const y = below ? e.h - e.s.b - t.f.h - subH : e.s.t + (e.first ? 88 : 10) * e.u;
   const keep = below ? { x: e.s.x * 0.4, y: e.s.t * 0.5, w: e.w - e.s.x * 0.8, h: y - e.s.t * 0.5 - 70 * e.u } : { x: e.s.x * 0.4, y: y + t.f.h + 70 * e.u, w: e.w - e.s.x * 0.8, h: e.h - e.s.b * 0.8 - y - t.f.h - 70 * e.u };
   const name = groundOf(s.theme ? s : { theme: 'champagne' });
-  const real = isReal(e, s.slug);
+  const real = whole(e, s.slug);
   const at = Math.round(y + t.f.h + 60 * e.u);
   bg(g, e, THEME[name]);
   show(g, e, s.slug, real ? { x: 0, y: at, w: e.w, h: e.h - at } : full(e), { keep, cam: s.cam ?? 'macro', ground: name, p: drift(e), punch: e.first ? 0 : punch(e), n: s.i ?? 0 });
@@ -105,7 +124,7 @@ M.title = (g, s, e) => {
   const th = THEME.champagne;
   const at = Math.round(y + blockH + 60 * e.u);
   bg(g, e, th);
-  show(g, e, slug, isReal(e, slug) ? (below ? { x: 0, y: 0, w: e.w, h: Math.round(y - 60 * e.u) } : { x: 0, y: at, w: e.w, h: e.h - at }) : full(e), { keep, cam: i ? cams(e, slug)[0] : 'macro', ground: ['champagne', 'parchment', 'blush', 'sage'][i % 4], p: clamp(t / each), punch: i ? punch(e, t) : 0 });
+  show(g, e, slug, whole(e, slug) ? (below ? { x: 0, y: 0, w: e.w, h: Math.round(y - 60 * e.u) } : { x: 0, y: at, w: e.w, h: e.h - at }) : full(e), { keep, cam: i ? cams(e, slug)[0] : 'macro', ground: ['champagne', 'parchment', 'blush', 'sage'][i % 4], p: clamp(t / each), punch: i ? punch(e, t) : 0 });
   const bottom = title(g, e, s.text, { size: 156, maxH: e.h * 0.26, color: th.fg }).draw(y);
   if (sub) say(g, sub, sans(400), e.s.x, bottom + 22 * e.u, { color: th.soft, reveal: e.first ? 1 : prog(e, 0.2) });
   if (e.first) mark(g, e, th.accent);
@@ -117,8 +136,8 @@ M.look = (g, s, e) => {
   const y = e.h - e.s.b - b.f.h - (s.sub ? 78 * e.u : 0);
   const gap = Math.max(0.35, Math.min(0.6, (e.dur - 1.8) / s.pieces.length));
   const at = s.pieces.map((_, i) => (i === 0 && e.first ? -1 : 0.15 + i * gap));
-  const anyReal = s.pieces.some((x) => e.a.real?.[x]);
-  if (anyReal) {
+  for (const x of s.pieces) { const up = lifted(e, x); if (up) e.three.photo(x, up); }
+  if (s.pieces.some((x) => whole(e, x, true))) {
     bg(g, e, THEME.parchment);
     tiles(g, s, e, { x: e.s.x * 0.5, y: e.s.t * 0.7, w: e.w - e.s.x, h: y - e.s.t * 0.7 - 60 * e.u }, at, false);
   } else {
@@ -151,8 +170,8 @@ function tiles(g, s, e, r, at, named = true) {
     const keep = cols === 2 ? { x: t.x + 22 * e.u, y: t.y + 22 * e.u, w: t.w - 44 * e.u, h: t.h - 44 * e.u - foot } : { x: t.x + t.w * 0.42, y: t.y + 18 * e.u, w: t.w * 0.54, h: t.h - 36 * e.u };
     g.fillStyle = THEME.parchment.bg;
     g.fillRect(t.x, t.y, t.w, t.h);
-    const shot = !isReal(e, slug) ? t : cols === 2 ? { ...t, h: Math.round(t.h - foot) } : { ...t, x: Math.round(t.x + t.w * 0.46), w: Math.round(t.w * 0.54) };
-    show(g, e, slug, shot, { keep, cam: cams(e, slug)[0], ground: ['parchment', 'sage', 'champagne', 'blush'][i % 4], p: drift(e) });
+    const shot = !whole(e, slug, true) ? t : cols === 2 ? { ...t, h: Math.round(t.h - foot) } : { ...t, x: Math.round(t.x + t.w * 0.46), w: Math.round(t.w * 0.54) };
+    show(g, e, slug, shot, { keep, cam: cams(e, slug)[0], ground: ['parchment', 'sage', 'champagne', 'blush'][i % 4], p: drift(e), set: true });
     if (named) {
       const c = THEME.parchment;
       if (cols === 2) {
@@ -192,7 +211,7 @@ M.versus = (g, s, e) => {
     g.fillStyle = th.bg;
     g.fillRect(r.x, r.y, r.w, r.h);
     const left = Math.round(e.w * 0.4);
-    show(g, e, slug, isReal(e, slug) ? { ...r, x: left, w: e.w - left } : r, { keep: { x: e.w * 0.4, y: r.y + 24 * e.u, w: e.w * 0.57, h: h - 48 * e.u }, cam: cams(e, slug)[0], ground: i ? 'champagne' : 'sage', p: drift(e), punch: punch(e, e.t - i * 0.12) });
+    show(g, e, slug, whole(e, slug, true) ? { ...r, x: left, w: e.w - left } : r, { keep: { x: e.w * 0.4, y: r.y + 24 * e.u, w: e.w * 0.57, h: h - 48 * e.u }, cam: cams(e, slug)[0], ground: i ? 'champagne' : 'sage', p: drift(e), punch: punch(e, e.t - i * 0.12), set: true });
     g.restore();
     line(g, i ? 'B' : 'A', serif(600), 160 * e.u, e.s.x, r.y + 156 * e.u, { color: C.forest });
     const f = fit(g, p.name, { font: sans(500), size: 40 * e.u, maxW: e.w * 0.3, maxLines: 3, lead: 1.2 });
@@ -210,11 +229,11 @@ M.versus = (g, s, e) => {
 M.box = (g, s, e) => {
   const f = fit(g, s.text, { font: serif(600), size: 98 * e.u, min: 50 * e.u, maxW: e.w - e.s.x * 2, maxLines: 2, lead: 1 });
   const y = e.h - e.s.b - f.h;
-  const real = Boolean(e.a.real?.[s.slug]);
-  if (real) {
+  if (whole(e, s.slug, true)) {
     bg(g, e, THEME[groundOf(s)]);
-    show(g, e, s.slug, { x: 0, y: 0, w: e.w, h: Math.round(y - 60 * e.u) }, { p: drift(e), punch: punch(e), n: 1 });
+    show(g, e, s.slug, { x: 0, y: 0, w: e.w, h: Math.round(y - 60 * e.u) }, { p: drift(e), punch: punch(e), n: 1, set: true });
   } else {
+    cams(e, s.slug);
     const c = e.three.open({ slug: s.slug, ground: groundOf(s), t: e.t, p: drift(e), w: e.w, h: e.h, rect: { x: e.s.x * 0.4, y: e.s.t * 0.75, w: e.w - e.s.x * 0.8, h: y - e.s.t * 0.75 - 90 * e.u } });
     g.drawImage(c, 0, 0, e.w, e.h);
   }
@@ -227,9 +246,10 @@ M.note = (g, s, e) => {
   const total = lines.lines.join('').length;
   const shown = s.write ? Math.floor(clamp((e.t - 0.1) / Math.max(1, e.dur * 0.5)) * total * 1.02 + (e.first ? total * 0.12 : 0)) : total;
   const top = e.s.t + 150 * e.u;
-  const real = Boolean(e.a.real?.[s.slug]);
+  const real = whole(e, s.slug, true);
+  if (!real) cams(e, s.slug);
   if (real) {
-    show(g, e, s.slug, full(e), { p: drift(e) });
+    show(g, e, s.slug, full(e), { p: drift(e), set: true });
     g.fillStyle = 'rgba(20,24,20,.4)';
     g.fillRect(0, 0, e.w, e.h);
     const w = e.w - e.s.x * 1.6, h = Math.max(560 * e.u, lines.h * 0.62 * e.u + 260 * e.u), k = 0.62 * e.u;
@@ -261,7 +281,7 @@ M.guess = (g, s, e) => {
   const list = cams(e, s.slug);
   const th = THEME[groundOf(s)];
   bg(g, e, th);
-  show(g, e, s.slug, isReal(e, s.slug) ? { x: 0, y: 0, w: e.w, h: Math.round(top - 20 * e.u) } : full(e), { keep: { x: e.s.x * 0.5, y: e.s.t * 0.62, w: e.w - e.s.x, h: top - e.s.t * 0.62 - 40 * e.u }, cam: list[0], ground: groundOf(s), p: drift(e), punch: punch(e), n: 1 });
+  show(g, e, s.slug, whole(e, s.slug, true) ? { x: 0, y: 0, w: e.w, h: Math.round(top - 20 * e.u) } : full(e), { keep: { x: e.s.x * 0.5, y: e.s.t * 0.62, w: e.w - e.s.x, h: top - e.s.t * 0.62 - 40 * e.u }, cam: list[0], ground: groundOf(s), p: drift(e), punch: punch(e), n: 1, set: true });
   const reveal = clamp((e.t - e.dur * 0.42) / 0.5);
   const done = reveal >= 1;
   const text = [...s.price].map((ch, i) => (/\d/.test(ch) && !done && reveal < (i + 1) / s.price.length ? '?' : ch)).join('');

@@ -175,6 +175,7 @@ details.pk[open] > summary { margin-bottom: 8px; }
 .own button { position: absolute; right: 3px; top: 3px; width: 24px; height: 24px; border-radius: 24px; background: rgba(255, 253, 248, 0.92); display: grid; place-items: center; }
 .own button svg { width: 14px; height: 14px; }
 .own .k { position: absolute; left: 3px; bottom: 3px; color: #fff; background: rgba(23, 61, 53, 0.85); border-radius: 5px; padding: 1px 3px; line-height: 0; }
+.own .k.no { background: #9a6a1c; line-height: 1; padding: 2px 6px; font-size: 12px; }
 .own .k svg { width: 12px; height: 12px; }
 
 /* Ads */

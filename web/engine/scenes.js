@@ -4,20 +4,21 @@ import { dayMonthLong } from '../shared/dates.js';
 import { herView } from './frame.js';
 import { SAFE, arrow, bg, drift, mark, prog, title } from './parts.js';
 import { M, canMove } from './motion.js';
-import { C, SANS, SERIF, THEME, clamp, clip, cover, cut, dark, ease, fit, her, image, inOut, lerp, line, place, realCut, round, sans, say, serif, spread } from './draw.js';
+import { C, SANS, SERIF, THEME, clamp, clip, cover, cut, dark, ease, fit, her, image, inOut, lerp, liftCut, line, onGround, place, realCut, round, sans, say, serif, spread } from './draw.js';
 
 /** Loads what a scene needs, so drawing itself never waits. */
 export async function prepare(s, d) {
   const out = {};
   const slugs = [...new Set([s.slug, s.a, s.b, ...(s.pieces ?? [])].filter(Boolean))];
   const real = slugs.filter((x) => d.real?.[x]?.length);
-  out.real = real.length ? Object.fromEntries(await Promise.all(real.map(async (x) => [x, await Promise.all(d.real[x].map(async (m) => ({ clip: m.clip, el: m.clip ? await clip(m.src) : await image(m.src) })))]))) : null;
-  const still = (x) => d.real[x].find((m) => !m.clip)?.src ?? d.real[x][0].poster;
+  out.real = real.length ? Object.fromEntries(await Promise.all(real.map(async (x) => [x, await Promise.all(d.real[x].map(async (m) => ({ clip: m.clip, el: m.clip ? await clip(m.src) : await image(m.src), lift: m.lift ? { ...m.lift, el: await image(m.lift.src) } : null })))]))) : null;
+  const up = (x) => d.real[x].find((m) => m.lift)?.lift;
+  const still = (x) => (d.real[x].find((m) => !m.clip && !m.lift) ?? d.real[x].find((m) => !m.clip))?.src ?? d.real[x][0].poster;
   if (['title', 'piece', 'versus', 'grid', 'note', 'date', 'guess', 'look', 'box'].includes(s.scene)) {
-    out.cuts = Object.fromEntries(await Promise.all(slugs.map(async (x) => [x, real.includes(x) ? await realCut(still(x)) : await cut(d.piece(x))])));
+    out.cuts = Object.fromEntries(await Promise.all(slugs.map(async (x) => [x, !real.includes(x) ? await cut(d.piece(x)) : up(x) ? await liftCut(up(x)) : await realCut(still(x))])));
   }
   out.own = real.includes(s.slug) && !s.src;
-  if (s.scene === 'photo' || s.scene === 'turn') out.photo = await image(out.own ? still(s.slug) : s.src ?? (s.photo === 'styled' ? photo.styled(s.slug) : photo.detail(s.slug)));
+  if (s.scene === 'photo' || s.scene === 'turn') out.photo = out.own ? (up(s.slug) && d.real[s.slug].every((m) => m.lift || m.clip) ? await onGround(up(s.slug), C.cream) : await image(still(s.slug))) : await image(s.src ?? (s.photo === 'styled' ? photo.styled(s.slug) : photo.detail(s.slug)));
   if (s.scene === 'her') out.her = await her(d.piece(s.slug));
   return out;
 }
@@ -100,7 +101,7 @@ S.photo = (g, s, e) => {
     const end = Math.round(e.h - (s.sub || s.sticker ? (tall ? e.s.b * 0.75 : 0) + (s.sub ? 130 * e.u : 0) : 0));
     cover(g, e.a.photo, 0, y, e.w, end - y, { zoom: z });
     if (s.sub) line(g, s.sub, sans(500), 44 * e.u, e.s.x, end + 82 * e.u, { color: th.fg, maxW: e.w - e.s.x * 2 });
-    if (s.swipe) arrow(g, e, C.parchment);
+    if (s.swipe) arrow(g, e, dark(e.a.photo, `${e.a.photo.src ?? s.slug}own`, [0.7, 0.8, 0.3, 0.2]) ? C.parchment : C.forest);
     return;
   }
   if (s.photo === 'detail' && !s.src && !e.a.own) spread(g, e.a.photo, e.w, e.h, { zoom: z, cy: !s.text ? (s.sub && tall ? 0.4 : 0.5) : below ? (tall ? 0.36 : 0.4) : tall ? 0.56 : 0.63 });
@@ -337,20 +338,23 @@ S.end = (g, s, e) => {
 };
 
 S.chat = (g, s, e) => {
-  bg(g, e, THEME.parchment);
+  // Moving: the gift box waits, shut, under the messages.
+  const under = e.kind === 'reel' && !e.still && e.three;
+  if (under) g.drawImage(e.three.shut({ p: drift(e), w: e.w, h: e.h, rect: { x: e.w * 0.14, y: e.h * 0.64, w: e.w * 0.72, h: e.h * 0.25 } }), 0, 0, e.w, e.h);
+  else bg(g, e, THEME.parchment);
   if (e.first) mark(g, e, C.forest);
-  const size = 50 * e.u, padX = 46 * e.u, padY = 34 * e.u, maxW = e.w * 0.66;
+  const size = (under ? 45 : 50) * e.u, padX = 42 * e.u, padY = (under ? 25 : 34) * e.u, maxW = e.w * 0.66;
   const step = e.still ? 0 : (e.dur - 0.9) / s.messages.length;
-  const head = s.text ? title(g, e, s.text, { size: 150, maxH: e.h * 0.2, color: C.charcoal }) : null;
+  const head = s.text ? title(g, e, s.text, { size: under ? 116 : 150, maxH: e.h * 0.2, color: C.charcoal }) : null;
   const headEnd = head ? head.draw(e.s.t + 92 * e.u) : e.s.t;
   g.font = sans(400)(size);
   const rows = s.messages.map((m) => {
     const ls = wrapLines(g, m.text, maxW);
     return { ...m, ls, w: Math.max(...ls.map((l) => g.measureText(l).width)) + padX * 2, h: ls.length * size * 1.22 + padY * 2 };
   });
-  const gap = 30 * e.u;
+  const gap = (under ? 20 : 30) * e.u;
   const tallest = rows.reduce((n, m) => n + m.h + gap, 0);
-  let y = head ? headEnd + 60 * e.u : Math.max(e.s.t + 96 * e.u, (e.h - e.s.b + e.s.t - tallest) / 2);
+  let y = head ? headEnd + (under ? 40 : 60) * e.u : Math.max(e.s.t + 96 * e.u, (e.h - e.s.b + e.s.t - tallest) / 2);
   rows.forEach((m, i) => {
     const at = i * step;
     const typing = !m.me && !e.still && e.t > at - step * 0.45 && e.t < at;
