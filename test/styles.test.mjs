@@ -5,7 +5,7 @@ import test from 'node:test';
 import { index } from '../web/shared/data.js';
 import { FORMATS, SIZES, build, create, problemsIn } from '../web/shared/formats.js';
 import { clean, words } from '../web/shared/doc.js';
-import { FILES, FXS, FX_NAME, STYLES, dress, style, suggest, tonesOf, toned, usedIn } from '../web/shared/styles.js';
+import { FILES, FXS, FX_NAME, STYLES, dress, style, suggest, tonesOf, toned } from '../web/shared/styles.js';
 import { DEFAULTS, fill, ideas, opening, restyle } from '../lib/plan.mjs';
 import { stamp } from '../lib/render.mjs';
 import { stops } from '../web/shared/rules.js';
@@ -86,8 +86,9 @@ test('saving keeps a style and only what a style may hold', () => {
 
 test('suggestions go round the styles, suit the post and leave out what’s switched off', () => {
   const seen = [], pieces = [d.live[0]];
-  for (let i = 0; i < 40; i++) seen.push(suggest({ seed: `x${i}`, format: FORMATS[i % FORMATS.length].id, kind: 'post', pieces, used: usedIn(seen) }));
-  assert.ok(new Set(seen).size >= 15, `${new Set(seen).size} styles`);
+  for (let i = 0; i < 40; i++) seen.push(suggest({ seed: `x${i}`, format: FORMATS[i % FORMATS.length].id, kind: 'post', pieces, list: seen }));
+  assert.equal(new Set(seen).size, 19);
+  for (const s of STYLES) assert.ok(seen.filter((x) => x === s.id).length <= 3, s.id);
   for (let i = 3; i < seen.length; i++) assert.ok(!seen.slice(i - 3, i).includes(seen[i]), `${seen[i]} again at ${i}`);
   const skip = STYLES.map((s) => s.id).filter((x) => x !== 'bauhaus');
   assert.equal(suggest({ seed: 'q', format: 'card', kind: 'post', pieces, skip }), 'bauhaus');

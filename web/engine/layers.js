@@ -280,7 +280,7 @@ function artOf(g, doc, sc, o, u, rects, layers) {
     else if (['piece', 'photo', 'group', 'box', 'card'].includes(l.type) && !(q.w > 1060 && q.h > H * 0.6)) { const r = [Math.max(0, q.x), Math.max(0, q.y), Math.min(1080, q.x + q.w) - Math.max(0, q.x), Math.min(H, q.y + q.h) - Math.max(0, q.y)]; if (r[2] > 20 && r[3] > 20) pieces.push(r); }
   }
   const bg = sc.bg?.color ?? sc.bg?.from ?? 'parchment', ground = bg === 'forest' && (s.dark || C.deep) ? C.deep ?? C.ground2 : ink(doc, o.d, bg);
-  return { id: s.id, s, w: o.w, h: o.h, u, H, C, ground, calm: ground, seed: hash(`${doc.style.seed ?? 0}${sc.id}${doc.slots?.[0] ?? ''}`) % 9973, n: o.n ?? 0, t: o.still ? 1.3 : o.t + (o.n ?? 0) * 2.1, still: Boolean(o.still), T: union(texts), P: union(pieces), texts: [...texts, ...small, ...(logo ? [logo] : [])], pieces, title: title?.r ?? null, titleW: title?.r[2] ?? 0, head: family(doc, o.d, 'head') };
+  return { id: s.id, s, w: o.w, h: o.h, u, H, C, ground, calm: ground, seed: hash(`${doc.style.seed ?? 0}${sc.id}${doc.slots?.[0] ?? ''}`) % 9973, n: o.n ?? 0, t: o.still ? 1.3 : o.t + (o.n ?? 0) * 2.1, still: Boolean(o.still), T: union(texts), L: logo, P: union(pieces), texts: [...texts, ...small, ...(logo ? [logo] : [])], pieces, title: title?.r ?? null, titleW: title?.r[2] ?? 0, head: family(doc, o.d, 'head') };
 }
 const reads = new Map();
 /** A colour that reads on what is already there, and whether it needs a plate under it. need: how far apart they must be. */
@@ -462,7 +462,7 @@ D.piece = (g, l, r, e, rects) => {
     photo3(e, [slug]);
     g.save();
     if (l.tile) { const q = rects.get(l.tile); if (q) { const o = at(q, e.u); g.beginPath(); g.roundRect(o.x, o.y, o.w, o.h, 24 * e.u); g.clip(); } }
-    e.three.piece(g, r, { slug, move: l.move, pose: l.pose, p, punch: punchOf(l, e, e.tl), alpha: a, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180, ...(l.tile ? { bleed: 0.5 } : {}) });
+    e.three.piece(g, r, { slug, move: l.move, pose: l.pose, p, punch: punchOf(l, e, e.tl), alpha: a, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180, card: Boolean(e.art), ...(l.tile ? { bleed: 0.5 } : {}) });
     g.restore();
     return;
   }
@@ -562,7 +562,7 @@ D.group = (g, l, r, e) => {
   const solid = e.three && slugs.every((s) => cutOf(d, s) || (!realOf(d, s).length && e.three.has(s)));
   if (l.look !== 'cut' && solid) {
     photo3(e, slugs);
-    e.three.group(g, r, { slugs, pose: l.pose, p: e.p, t: e.still ? 9 : e.t, at: when, alpha: e.alpha, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180 });
+    e.three.group(g, r, { slugs, pose: l.pose, p: e.p, t: e.still ? 9 : e.t, at: when, alpha: e.alpha, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180, card: Boolean(e.art) });
     return;
   }
   // Cut-outs in the same places.

@@ -181,7 +181,7 @@ function regionOf(g, r, bleed) {
 }
 let fadeC = null;
 /** Draws the set over what is on the canvas. r: the box to stay in, in canvas pixels. */
-function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, push = 1, bleed = 0.3, alpha = 1, shadow = 0.24, roll = 0, fadeTop = false, whole = false }) {
+function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, push = 1, bleed = 0.3, alpha = 1, shadow = 0.24, roll = 0, fadeTop = false, whole = false, card = false }) {
   const s = world();
   const W = g.canvas.width, H = g.canvas.height;
   const q = whole ? { x: 0, y: 0, w: W, h: H } : regionOf(g, r, bleed);
@@ -211,7 +211,7 @@ function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, p
   const at = u.getImageData(Math.max(0, Math.round(r.x - q.x + r.w * 0.3)), Math.max(0, Math.round(r.y - q.y + r.h * 0.3)), Math.max(1, Math.round(r.w * 0.4)), Math.max(1, Math.round(r.h * 0.4))).data;
   let lum = 0;
   for (let i = 0; i < at.length; i += 16) lum += 0.2126 * at[i] + 0.7152 * at[i + 1] + 0.0722 * at[i + 2];
-  CARD.on = lum / (at.length / 16) / 255 < 0.5;
+  CARD.on = card || lum / (at.length / 16) / 255 < 0.5;
 
   const R = [((r.x - q.x) / q.w) * 2 - 1, ((r.x + r.w - q.x) / q.w) * 2 - 1, 1 - ((r.y + r.h - q.y) / q.h) * 2, 1 - ((r.y - q.y) / q.h) * 2];
   const full = (x) => { const o = pose(x); return { ...o, fov: 24, aspect: q.w / q.h, rect: grow(R, o.k) }; };
@@ -278,7 +278,7 @@ const grow = ([x0, x1, y0, y1], k) => { const cx = (x0 + x1) / 2, cy = (y0 + y1)
 /* ------------------------------ shots ------------------------------ */
 
 /** One piece. r: its box on the canvas in pixels; p: 0–1 through the move. */
-export function piece(g, r, { slug, move = 'sweep', pose = null, p, punch = 0, alpha = 1, shadow = 0.24, roll = 0, fadeTop = true, bleed }) {
+export function piece(g, r, { slug, move = 'sweep', pose = null, p, punch = 0, alpha = 1, shadow = 0.24, roll = 0, fadeTop = true, bleed, card = false }) {
   const pc = model(slug);
   const o = poseOf(move, pose);
   const at = (pair, x, def = 0) => (pair ? lerp(pair[0], pair[1], x) : def);
@@ -293,7 +293,7 @@ export function piece(g, r, { slug, move = 'sweep', pose = null, p, punch = 0, a
     const m = matrix(turn > 100 ? { ...it(x), ry: 0 } : it(x));
     return { points: pts.map((c) => c.clone().applyMatrix4(m)), el: el(x), az: rad(at(o.az, x)), k: at(o.k, x, 0.9) };
   };
-  draw(g, r, [set(pc.holder, it(p))], { key: `${slug}|${flats.get(slug)?.src ?? ''}|${JSON.stringify(o)}`, pose: pose3, p, light: at(o.light, p, -45), extent: Math.max(4, pc.size), push: 1 + 0.09 * punch, alpha, shadow, roll, fadeTop: fadeTop && (pc.chain || o.part === 'detail'), bleed });
+  draw(g, r, [set(pc.holder, it(p))], { key: `${slug}|${flats.get(slug)?.src ?? ''}|${JSON.stringify(o)}`, pose: pose3, p, light: at(o.light, p, -45), extent: Math.max(4, pc.size), push: 1 + 0.09 * punch, alpha, shadow, roll, fadeTop: fadeTop && (pc.chain || o.part === 'detail'), bleed, card });
 }
 const ring = (pts) => {
   const R = Math.max(...pts.map((p) => Math.hypot(p.x, p.z))), ys = pts.map((p) => p.y);
@@ -305,7 +305,7 @@ const SPOTS = {
   5: [[-5.4, -9.4], [5.4, -8.8], [0, 0], [-5.4, 8.8], [5.4, 9.4]], 6: [[-5.4, -9.4], [5.4, -8.8], [-5.2, 0.2], [5.2, 0.8], [-5.4, 9.6], [5.4, 10.2]],
 };
 /** Several pieces landing on one ground. at: when each lands, in seconds. */
-export function group(g, r, { slugs, pose = null, p, t, at, alpha = 1, shadow = 0.24, roll = 0 }) {
+export function group(g, r, { slugs, pose = null, p, t, at, alpha = 1, shadow = 0.24, roll = 0, card = false }) {
   const list = slugs.map((s, i) => ({ s, i, pc: model(s) }));
   if (!list.length) return;
   // A pendant's chain runs up out of the picture, so those go in the back row, on the right, clear of a name at the top left.
@@ -325,7 +325,7 @@ export function group(g, r, { slugs, pose = null, p, t, at, alpha = 1, shadow = 
     if (pc.flat) return [set(pc.holder, { ...b, z: b.z + (1 - q) * 18, ry: (1 - q) * 0.4 })];
     return [set(pc.holder, { ...b, y: (1 - q) * 11, ry: (1 - q) * 0.7, rx: (1 - q) * -0.25 })];
   });
-  draw(g, r, things, { key: `g${slugs}|${slugs.map((x) => flats.get(x)?.src ?? '')}|${JSON.stringify(o)}`, pose: pose3, p, light: lerp(...o.light, p), extent: list.length > 4 ? 22 : 17, alpha, shadow, roll, whole: true, fadeTop: list.some((v) => v.pc.chain) });
+  draw(g, r, things, { key: `g${slugs}|${slugs.map((x) => flats.get(x)?.src ?? '')}|${JSON.stringify(o)}`, pose: pose3, p, light: lerp(...o.light, p), extent: list.length > 4 ? 22 : 17, alpha, shadow, roll, card, whole: true, fadeTop: list.some((v) => v.pc.chain) });
 }
 
 /* ------------------------------ gift box ------------------------------ */

@@ -72,7 +72,8 @@ function grain(g, k, a = 0.1, op = 'multiply') {
 }
 const fill = (g, k, c) => { g.fillStyle = c; g.fillRect(0, 0, 1080, k.H); };
 const boxA = (k) => (k.P ? (k.id === 'psych' ? grow(k.P, -k.P[2] * 0.1, -k.P[3] * 0.1) : [...k.P]) : null);
-const boxB = (k) => (k.T ? [...k.T] : null);
+/** The words, and the name above them when it's near. */
+const boxB = (k) => { const t = k.T, l = k.L; if (!t || !l || t[1] - l[1] - l[3] > 170 || t[1] < l[1]) return t ? [...t] : l ? [...l] : null; const x = Math.min(t[0], l[0]); return [x, l[1], Math.max(t[0] + t[2], l[0] + l[2]) - x, t[1] + t[3] - l[1]]; };
 const live = (name, k, colors) => { const c = shade(name, k.w * k.q, k.h * k.q, { t: k.t, seed: k.seed, colors, A: boxA(k), B: boxB(k) }); return c; };
 
 /* ------------------------------ parts ------------------------------ */

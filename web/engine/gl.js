@@ -18,7 +18,7 @@ const BODY = {
   chrome: `
 float map(vec3 p){ float d=1e5; float w=R.y/R.x;
   for(int i=0;i<8;i++){ float f=float(i); vec2 k=vec2(h1(vec2(f,1.7)),h1(vec2(f,9.1))); float side=mod(f,2.)<.5?-1.:1.;
-    vec3 c=vec3(side*(.86+.34*k.x),(k.y*2.-1.)*w*1.02,(k.x-.5)*.5); c.x+=.1*sin(T*.5+f*1.3); c.y+=.12*cos(T*.43+f*2.1); c.x+=side*.2*away(c.y);
+    vec3 c=vec3(side*(.86+.34*k.x),(k.y*2.-1.)*w*1.02,(k.x-.5)*.5); c.x+=.1*sin(T*.5+f*1.3); c.y+=.12*cos(T*.43+f*2.1); c.x+=side*.34*away(c.y);
     d=smin(d,length(p-c)-(.16+.26*k.x*k.y+.1*k.x),.36); }
   d=smin(d,length(p-vec3(sin(T*.3+S)*.5,w*1.02,0.))-.34,.4); d=smin(d,length(p-vec3(cos(T*.27+S)*.6,-w*1.04,0.))-.3,.4);
   return d+.012*sin(9.*p.x+T)*sin(8.*p.y)*sin(7.*p.z); }

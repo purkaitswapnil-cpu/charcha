@@ -148,11 +148,14 @@ export function fits(s, { format, kind, pieces = [] }) {
   const tags = new Set(pieces.flatMap((p) => [...(p?.styles ?? []), ...(p?.tags ?? []), p?.category]).filter(Boolean));
   return (s.goes.includes(format) ? 3 : 0) + s.goes.filter((g) => tags.has(g)).length * 1.2 + (kind === 'reel' && ['glitch', 'vapor', 'psych', 'chrome', 'inflate', 'memphis'].includes(s.id) ? 0.6 : 0);
 }
-/** A style for a post: one that suits it and hasn't been seen lately. used: style id → how many posts ago it was used. */
-export function suggest({ seed, format, kind, pieces, used = {}, skip = [] }) {
+/** A style for a post: one that suits it, hasn't been seen lately and hasn't had more than its turn. list: the styles so far, in order. */
+export function suggest({ seed, format, kind, pieces, list = [], skip = [] }) {
+  const used = usedIn(list), turns = {};
+  for (const id of list) if (id) turns[id] = (turns[id] ?? 0) + 1;
+  const least = Math.min(...STYLES.filter((s) => !skip.includes(s.id)).map((s) => turns[s.id] ?? 0));
   const pool = STYLES.filter((s) => !skip.includes(s.id));
   if (!pool.length) return null;
-  const score = (s) => fits(s, { format, kind, pieces }) + Math.min(8, used[s.id] ?? 8) * 0.9 + (hash(`${seed}${s.id}`) % 1000) / 400;
+  const score = (s) => fits(s, { format, kind, pieces }) + Math.min(8, used[s.id] ?? 8) * 0.9 - Math.max(0, (turns[s.id] ?? 0) - least) * 4 + (hash(`${seed}${s.id}`) % 1000) / 400;
   return pool.reduce((a, b) => (score(b) > score(a) ? b : a)).id;
 }
 /** How many posts ago each style was last used, newest last in `list` (styles in order). */
