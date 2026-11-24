@@ -1,7 +1,7 @@
 // The app's screens.
 import { inr, knownPrices, photo } from '/shared/data.js';
 import { addDays, dayMonth, monthName, monthYear, range, weekday, weekdayName } from '/shared/dates.js';
-import { FORMATS, PILLARS, SIZES, create, build } from '/shared/formats.js';
+import { PILLARS, SIZES } from '/shared/formats.js';
 import { PALETTE, compile } from '/shared/doc.js';
 import { family, ink } from '/engine/layers.js';
 import { LIMITS } from '/shared/rules.js';
@@ -9,6 +9,9 @@ import { app, btn, call, copy, cutOut, docOf, h, icon, post, save, seg, start as
 import { cover1, fonts } from './controls.js';
 import { shelf, studioPanel } from './studio.js';
 import { KIND, openAd, openEditor, statusChip, toPhone, when } from './editor.js';
+import { make, makeMore } from './make.js';
+import { STYLES, style } from '/shared/styles.js';
+import { closePop, pop } from './controls.js';
 
 const main = document.getElementById('view');
 const start = async () => { await load(); app.prices = knownPrices(app.d); app.palette = PALETTE; };
@@ -65,7 +68,8 @@ const fileOf = fileAt;
 function gallery() {
   const done = app.state.items.filter((i) => i.ready && i.made && i.status !== 'skipped');
   if (!done.length) return [top('Gallery'), h('div', { class: 'card empty' }, h('h2', {}, 'Nothing made yet'), btn('Make the week', 'spark', () => { post('make-week'); toast('Making the week…'); }, 'go'))];
-  const under = (it, extra) => h('figcaption', {}, h('div', {}, h('button', { class: 'nm', onclick: () => openEditor(it.id) }, it.name), h('div', { class: 'soft' }, [extra, dayMonth(it.date)].filter(Boolean).join(' · '))),
+  const under = (it, extra) => h('figcaption', {}, h('div', {}, h('button', { class: 'nm', onclick: () => openEditor(it.id) }, it.name), h('div', { class: 'soft' }, [style(it.look)?.name, extra, dayMonth(it.date)].filter(Boolean).join(' · '))),
+    btn('', 'plus', () => makeMore({ kind: it.kind, format: it.format, look: it.look ?? 'brand' }), '', { name: 'More like this' }),
     h('a', { class: 'btn ic', href: `${fileOf(it, it.made.files[0])}&save=winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, 'aria-label': 'Save' }, icon('down')));
   const reel = (it) => {
     const v = h('video', { src: fileOf(it, 'reel.mp4'), poster: fileOf(it, 'cover.jpg'), playsInline: true, loop: true, preload: 'none', onplay: () => { for (const o of document.querySelectorAll('main video')) if (o !== v) o.pause(); } });
@@ -82,7 +86,7 @@ function gallery() {
     return h('figure', {}, h('div', { class: 'sl' }, img, h('button', { class: 'ed1 on', onclick: () => openEditor(it.id, { scene: at }) }, icon('edit'), 'Edit'), n > 1 ? [h('button', { class: 'ar lf', 'aria-label': 'Previous', onclick: () => go(at - 1) }, icon('left')), h('button', { class: 'ar rt', 'aria-label': 'Next', onclick: () => go(at + 1) }, icon('right')), dots] : null), under(it, n > 1 ? `${n} pictures` : ''));
   };
   const group = (title, list, draw) => (list.length ? h('section', {}, h('h2', {}, `${title} · ${list.length}`), h('div', { class: 'made' }, list.map(draw))) : null);
-  return [top('Gallery'), group('Reels', done.filter((i) => i.kind === 'reel'), reel), group('Posts', done.filter((i) => i.kind === 'post'), pics), group('Stories', done.filter((i) => i.kind === 'story'), pics)];
+  return [top('Gallery', btn('Make more', 'plus', () => makeMore(), 'go')), group('Reels', done.filter((i) => i.kind === 'reel'), reel), group('Posts', done.filter((i) => i.kind === 'post'), pics), group('Stories', done.filter((i) => i.kind === 'story'), pics)];
 }
 
 /* ------------------------------ month ------------------------------ */
@@ -103,7 +107,7 @@ function monthView() {
   const head = top(month.from.slice(0, 7) === last.slice(0, 7) ? monthYear(last) : `${monthName(month.from)} – ${monthYear(last)}`,
     btn('', 'left', () => { month.from = addDays(month.from, -28); app.draw(); }, '', { name: 'Earlier' }), btn('', 'right', () => { month.from = addDays(month.from, 28); app.draw(); }, '', { name: 'Later' }),
     seg([['cal', 'Calendar'], ['grid', 'Profile']], month.mode, (v) => { month.mode = v; app.draw(); }),
-    btn('Fill 30 days', 'spark', fillMonth, 'go'),
+    btn('Make', 'plus', () => makeMore()), btn('Styles', 'brush', (e) => pop(e.currentTarget, h('div', { class: 'col' }, [['mix', 'Mix them all'], ['brand', 'Winniee'], ...STYLES.map((s) => [s.id, s.name])].map(([k, l]) => h('button', { class: 'fontr', onclick: () => { closePop(); tryIt(async () => { const r = await post('restyle', { mode: k }); toast(`${r.changed} changed`); await app.refresh(); }); } }, l))), { width: 240 })), btn('Fill 30 days', 'spark', fillMonth, 'go'),
     items.some((i) => i.date >= t && i.status === 'idea') ? btn('Clear ideas', 'trash', (e) => confirm('Remove every idea you haven’t approved?') && tryIt(() => post('clear'), e.currentTarget)) : null,
     inView.some((i) => i.status === 'approved') ? btn('Approved', 'down', (e) => tryIt(async () => { toast('Making files…'); save(await post('zip', { ids: inView.filter((i) => i.status === 'approved').map((i) => i.id) })); }, e.currentTarget)) : null);
   if (month.mode === 'grid') return [head, profile()];
@@ -126,30 +130,6 @@ function profile() {
   return h('div', { class: 'row', style: 'align-items:flex-start;gap:28px' },
     h('div', { class: 'phone' }, h('div', { class: 'who' }, h('div', { class: 'av' }, 'W'), h('div', {}, h('b', {}, S().handle || 'winniee'), h('div', { class: 'soft' }, `${grid.length} posts`))), h('div', { class: 'bio' }, bioText()), h('div', { class: 'g' }, grid.map((i) => tile(i, 180)))),
     h('div', { class: 'col', style: 'width:300px' }, h('label', { class: 'f' }, 'Bio', area), btn('Copy bio', 'copy', () => copy(area.value)), grid.length ? null : btn('Make the first nine', 'spark', openingNine, 'go')));
-}
-
-/* ------------------------------ make ------------------------------ */
-
-const makeAt = { kind: 'post', date: null, slug: null };
-function make() {
-  makeAt.date ??= app.state.today;
-  const list = FORMATS.filter((f) => f.kinds.includes(makeAt.kind));
-  const day = app.d.days.find((x) => x.date >= makeAt.date);
-  const pieces = h('select', { style: 'width:220px', 'aria-label': 'Piece', onchange: (e) => { makeAt.slug = e.target.value || null; app.draw(); } }, h('option', { value: '' }, 'Any piece'), app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === makeAt.slug }, `${p.name}, ${inr(p.price)}`)));
-  const mine = h('div', { class: `fmt ${makeAt.kind === 'post' ? '' : 'tall'}` });
-  call('GET', 'designs').then((list) => {
-    const own = list.filter((g) => g.kind === makeAt.kind);
-    if (!own.length) return;
-    mine.before(h('h2', { style: 'margin:0 0 12px' }, 'My designs'));
-    mine.after(h('h2', { style: 'margin:30px 0 12px' }, 'Ideas'));
-    mine.replaceChildren(...own.map((g) => h('div', { class: 'own1' }, h('button', { onclick: async (e) => { const it = await tryIt(() => post('new', { design: g.id, date: makeAt.date, slugs: makeAt.slug ? [makeAt.slug] : [] }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } } }, thumb(() => (makeAt.slug ? { ...g.doc, slots: [makeAt.slug, ...g.doc.slots.slice(1)] } : g.doc), 260), h('span', {}, g.name)), h('button', { class: 'x', 'aria-label': 'Delete design', onclick: async () => { if (confirm(`Delete ${g.name}?`)) { await post('design-delete', { id: g.id }); app.draw(); } } }, icon('x')))));
-  });
-  const params = (f) => (makeAt.slug ? Object.fromEntries(f.fields.filter((x) => x.type === 'piece' && x.key !== 'b').map((x) => [x.key, makeAt.slug])) : {});
-  return [
-    top('Make', seg(Object.entries(KIND), makeAt.kind, (v) => { makeAt.kind = v; app.draw(); }), pieces, h('input', { type: 'date', style: 'width:160px', value: makeAt.date, 'aria-label': 'Date', onchange: (e) => { makeAt.date = e.target.value || app.state.today; } })),
-    mine, h('div', { class: `fmt ${makeAt.kind === 'post' ? '' : 'tall'}` }, list.map((f) => h('button', { onclick: async (e) => { const it = await tryIt(() => post('new', { format: f.id, kind: makeAt.kind, date: makeAt.date, params: params(f) }), e.currentTarget); if (it) { await app.refresh(); openEditor(it.id); } } },
-      thumb(() => build(create({ id: `make-${f.id}-${makeAt.slug ?? ''}`, date: makeAt.date, time: '10:00', kind: makeAt.kind, formatId: f.id, d: app.d, settings: S(), params: params(f), pick: { day, date: makeAt.date } }), app.d, S()).doc, 260), h('span', {}, f.name)))),
-  ];
 }
 
 /* ------------------------------ studio ------------------------------ */
@@ -292,7 +272,12 @@ function setup() {
         ...['reel', 'post', 'story'].map((k) => h('div', { class: 'line' }, h('span', { style: 'flex:1' }, `${{ reel: 'Reels', post: 'Posts', story: 'Stories' }[k]} a week`), num(k), time(k))),
         h('div', { class: 'line' }, 'Hinglish', toggle(s.hinglish, (v) => set({ hinglish: v }), 'Hinglish'))),
       brandCard(),
+      h('div', { class: 'card' }, h('h2', {}, 'Styles'), h('div', { class: 'line' }, 'In the plan', toggle(s.designs.on, (v) => set({ designs: { ...s.designs, on: v } }), 'Styles in the plan')), seg([['own', 'Style’s colours'], ['brand', 'Winniee’s colours']], s.designs.tone, (v) => set({ designs: { ...s.designs, tone: v } })), h('div', { class: 'chips' }, STYLES.map((x) => { const on = !s.designs.skip.includes(x.id); return h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: () => set({ designs: { ...s.designs, skip: on ? [...s.designs.skip, x.id] : s.designs.skip.filter((q) => q !== x.id) } }) }, x.name); }))),
       h('div', { class: 'card' }, h('h2', {}, 'Content'), ...Object.entries(PILLARS).map(([k, l]) => h('div', { class: 'line' }, l, toggle(s.styles[k], (v) => set({ styles: { ...s.styles, [k]: v } }), l)))),
+      h('div', { class: 'card' }, h('h2', {}, 'Google Drive'),
+        on.drive.connected ? h('div', { class: 'line' }, h('span', { class: 'dot on' }), h('div', { style: 'flex:1' }, on.drive.folder ? on.drive.folder : 'Connected', h('div', { class: 'soft' }, `${on.drive.kept} kept`))) : h('div', { class: 'line' }, h('span', { class: 'dot' }), h('div', { style: 'flex:1' }, 'Not connected', on.drive.keys ? null : h('code', {}, 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET'))),
+        on.drive.connected ? [h('div', { class: 'line' }, 'Keep what’s made', toggle(s.drive, (v) => set({ drive: v }), 'Keep what’s made')), h('div', { class: 'row' }, btn('Keep everything', 'down', (e) => tryIt(async () => { toast('Keeping…'); const r = await post('drive-all'); toast(`${r.kept} kept`); await app.refresh(); }, e.currentTarget), 'go'), on.drive.link ? h('a', { class: 'btn', href: on.drive.link, target: '_blank', rel: 'noreferrer' }, 'Open') : null, on.drive.folder ? null : btn('Disconnect', 'x', () => confirm('Disconnect Google Drive? What’s there stays there.') && tryIt(async () => { await post('drive-off'); await app.refresh(); })))]
+          : on.drive.keys ? btn('Connect', 'link', (e) => tryIt(async () => { const r = await post('drive-connect'); open(r.url, '_blank', 'noreferrer'); }, e.currentTarget), 'go') : h('span', { class: 'soft' }, 'Keys go in .env. How: README, Google Drive')),
       h('div', { class: 'card con' }, h('h2', {}, 'Connections'),
         con('Winniee site', on.winniee, 'WINNIEE_DIR'), con('Pictures', on.draw, 'Playwright in the site’s node_modules'), con('Reels', on.video, 'pip install imageio-ffmpeg'), con('Music', on.music, 'SOUNDFONT'),
         con('Instagram', on.instagram, 'IG_ACCESS_TOKEN'), con('Public pictures', on.host, 'PAGES_DIR, PAGES_URL'), con('Telegram', on.telegram, 'TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID'), h('span', { class: 'soft' }, 'Keys go in .env'))),
@@ -301,12 +286,13 @@ function setup() {
 
 /* ------------------------------ app ------------------------------ */
 
-const DRAW = { today, gallery, month: monthView, make, studio, pieces, ads: adsView, replies, setup };
+const DRAW = { today, gallery, month: monthView, make: () => make(top), studio, pieces, ads: adsView, replies, setup };
 app.draw = () => {
   document.getElementById('rail').replaceChildren(...VIEWS.flatMap(([k, l], i) => [i === VIEWS.length - 1 ? h('div', { class: 'sp' }) : null, h('button', { class: app.view === k ? 'on' : '', 'aria-current': app.view === k ? 'page' : null, onclick: () => app.go(k) }, icon(k), l)]).filter(Boolean));
   main.replaceChildren(...DRAW[app.view]().filter(Boolean));
 };
 app.go = (v) => {
+  closePop();
   app.view = v;
   location.hash = v;
   app.draw();

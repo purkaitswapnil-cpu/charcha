@@ -2,6 +2,10 @@
 // The same drawing makes the preview, the picture and every frame of a reel.
 import { photo } from '../shared/data.js';
 import { FONTS, PALETTE, SAFE, say } from '../shared/doc.js';
+import { hash } from '../shared/data.js';
+import { FILES, dress, styleOf, toned, tonesOf } from '../shared/styles.js';
+import { back, forgetArt, over, plate as tile } from './art.js';
+import { contrast, forgetType, letters, mixHex } from './type.js';
 import { clamp, clip, cover, cut, ease, fit, her, image, inOut, lay, lerp, matteOf, place, realCut } from './draw.js';
 import { coverRect, herView } from './frame.js';
 
@@ -11,8 +15,8 @@ const CUT = 1.15;
 
 /* ------------------------------ colours and fonts ------------------------------ */
 
-export const ink = (doc, d, c) => (typeof c === 'string' && c[0] === '#' ? c : doc.style?.colors?.[c] ?? d.look?.colors?.[c] ?? PALETTE[c] ?? PALETTE.ink);
-export const family = (doc, d, f) => (f === 'head' || f === undefined ? doc.style?.head ?? d.look?.head ?? FONTS.head : f === 'body' ? doc.style?.body ?? d.look?.body ?? FONTS.body : f);
+export const ink = (doc, d, c) => (typeof c === 'string' && c[0] === '#' ? c : doc.style?.colors?.[c] ?? toned(doc, c) ?? d.look?.colors?.[c] ?? PALETTE[c] ?? PALETTE.ink);
+export const family = (doc, d, f) => (f === 'head' || f === undefined ? doc.style?.head ?? styleOf(doc)?.head.font ?? d.look?.head ?? FONTS.head : f === 'body' ? doc.style?.body ?? styleOf(doc)?.body.font ?? d.look?.body ?? FONTS.body : f);
 const face = (doc, d, f) => `"${family(doc, d, f)}", ${f === 'body' ? '"Jost", system-ui, sans-serif' : '"Cormorant", Georgia, serif'}`;
 const cssFont = (doc, d, l) => { const fam = face(doc, d, l.font); return (s) => `${l.italic ? 'italic ' : ''}${l.weight ?? 400} ${s}px ${fam}`; };
 const bright = (hex) => { const n = parseInt(hex.slice(1, 7), 16); return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255; };
@@ -26,7 +30,7 @@ const want = async (key, make) => {
   try { got.set(key, await make()); } catch (e) { console.warn(key, e.message); got.set(key, null); }
 };
 /** Forgets pictures that may have changed. */
-export const forget = () => { got.clear(); sizes.clear(); tones.clear(); };
+export const forget = () => { got.clear(); sizes.clear(); tones.clear(); reads.clear(); forgetArt(); forgetType(); };
 const isClip = (src) => /\.(mp4|webm)$/i.test(src ?? '');
 const media = (src) => (isClip(src) ? clip(src) : image(src));
 const realOf = (d, slug) => d.real?.[slug] ?? [];
@@ -151,6 +155,10 @@ export function addFonts(list) {
   for (const f of list ?? []) if (!fonts.has(f.family)) fonts.set(f.family, new FontFace(f.family, `url("${f.src}")`).load().then((x) => document.fonts.add(x)).catch((e) => console.warn(f.family, e.message)));
 }
 const useFont = async (fam, weight = 400, italic = false) => {
+  if (!fonts.has(fam) && FILES[fam]) {
+    const list = FILES[fam], one = list.length === 1;
+    fonts.set(fam, Promise.all(list.flatMap((f, i) => ['', '-ext'].map((ext) => new FontFace(fam, `url(/fonts/styles/${f}${ext}.woff2)`, { weight: one ? '100 900' : i ? '100 650' : '651 900', unicodeRange: ext ? 'U+20A0-20C0' : 'U+0000-209F, U+20C1-FFFF' }).load().then((x) => document.fonts.add(x)).catch(() => {})))));
+  }
   if (fonts.has(fam)) await fonts.get(fam);
   else await document.fonts.load(`${italic ? 'italic ' : ''}${weight} 40px "${fam}"`).catch(() => {});
 };
@@ -162,7 +170,7 @@ const sizes = new Map();
 /** The words of a text layer, measured to fit. In 1080-wide units. */
 function measure(g, doc, d, l, w, maxH) {
   const t = say(l.text, doc, d, l);
-  const words = l.upper ? t.toLocaleUpperCase('en-IN') : t;
+  const words = l.upper ? t.toLocaleUpperCase('en-IN') : l.lower ? t.toLocaleLowerCase('en-IN') : t;
   if (!words.trim()) return null;
   const css = cssFont(doc, d, l);
   const key = `${css(1)}|${words}|${l.size}|${l.min}|${Math.round(w)}|${Math.round(maxH)}|${l.lines}|${l.lead}|${l.track}|${l.back ? l.backPad ?? 24 : 0}`;
@@ -177,8 +185,8 @@ function measure(g, doc, d, l, w, maxH) {
 }
 /** Every layer's box, in 1080-wide units: { x, y, w, h, f }. Auto layout follows the words as they really are. */
 export function layout(g, doc, sc, d) {
-  const H = doc.size[1], out = new Map();
-  const byId = new Map(sc.layers.map((l) => [l.id, l]));
+  const out = new Map(), layers = sc.layers.map((l) => dress(doc, l));
+  const byId = new Map(layers.map((l) => [l.id, l]));
   const busy = new Set();
   const edge = (e, side, l) => {
     if (typeof e === 'number') return e;
@@ -232,9 +240,67 @@ export function layout(g, doc, sc, d) {
     busy.delete(l.id);
     return r;
   }
-  for (const l of sc.layers) place1(l);
-  void H;
+  for (const l of layers) place1(l);
   return out;
+}
+
+/* ------------------------------ in a style ------------------------------ */
+
+const wide = new WeakMap();
+/** How wide a text really is, in 1080-wide units. */
+function inkWidth(g, doc, d, l, f) {
+  if (!wide.has(f)) { g.save(); g.font = cssFont(doc, d, l)(f.size); g.letterSpacing = `${l.track ?? 0}px`; wide.set(f, Math.max(...f.lines.map((x) => g.measureText(x).width))); g.restore(); }
+  return wide.get(f);
+}
+const union = (list) => (list.length ? list.reduce((a, b) => { const x = Math.min(a[0], b[0]), y = Math.min(a[1], b[1]); return [x, y, Math.max(a[0] + a[2], b[0] + b[2]) - x, Math.max(a[1] + a[3], b[1] + b[3]) - y]; }) : null);
+/** The brand's colours, or the style's, in the places a style has for them. */
+export function tonesFor(doc, d) {
+  const t = tonesOf(doc);
+  if (!t || doc.style.tone !== 'brand' || styleOf(doc).dark) return t;
+  return { ...t, ground: ink(doc, d, 'parchment'), ground2: ink(doc, d, 'sage'), ground3: ink(doc, d, 'champagne'), ground4: ink(doc, d, 'blush'), panel: ink(doc, d, 'white'), ink: ink(doc, d, 'ink'), soft: ink(doc, d, 'muted'), a: ink(doc, d, 'forest'), b: ink(doc, d, 'gold') };
+}
+/** What a style needs to know about a scene to draw round it. */
+function artOf(g, doc, sc, o, u, rects, layers) {
+  const s = styleOf(doc);
+  if (!s) return null;
+  const C = tonesFor(doc, o.d), H = o.h / u, texts = [], pieces = [], small = [];
+  let title = null, logo = null;
+  for (const l of layers) {
+    const q = rects.get(l.id);
+    if (!q || l.hide || (l.span && l.span[0] > 0.001 && l.type !== 'piece')) continue;
+    if (l.type === 'text') {
+      if (q.empty || !q.f) continue;
+      const w = Math.min(q.w, inkWidth(g, doc, o.d, l, q.f) + (q.pad ?? 0) * 2), x = l.align === 'center' ? q.x + (q.w - w) / 2 : l.align === 'right' ? q.x + q.w - w : q.x, r = [x, q.y, w, q.h];
+      if (l.id === 'logo') { logo = r; continue; }
+      if (/^(number|letter)/.test(l.id)) { small.push(r); continue; }
+      texts.push(r);
+      if (/^(number|letter|price|day|month)/.test(l.id)) continue;
+      if (!title || (l.id === 'title' && title.id !== 'title') || (title.id !== 'title' && q.f.size > title.size)) title = { id: l.id, size: q.f.size, r };
+    } else if (l.type === 'list' || l.type === 'chat') texts.push([q.x, q.y, q.w, q.h]);
+    else if (['piece', 'photo', 'group', 'box', 'card'].includes(l.type) && !(q.w > 1060 && q.h > H * 0.6)) { const r = [Math.max(0, q.x), Math.max(0, q.y), Math.min(1080, q.x + q.w) - Math.max(0, q.x), Math.min(H, q.y + q.h) - Math.max(0, q.y)]; if (r[2] > 20 && r[3] > 20) pieces.push(r); }
+  }
+  const bg = sc.bg?.color ?? sc.bg?.from ?? 'parchment', ground = bg === 'forest' && (s.dark || C.deep) ? C.deep ?? C.ground2 : ink(doc, o.d, bg);
+  return { id: s.id, s, w: o.w, h: o.h, u, H, C, ground, calm: ground, seed: hash(`${doc.style.seed ?? 0}${sc.id}${doc.slots?.[0] ?? ''}`) % 9973, n: o.n ?? 0, t: o.still ? 1.3 : o.t + (o.n ?? 0) * 2.1, still: Boolean(o.still), T: union(texts), P: union(pieces), texts: [...texts, ...small, ...(logo ? [logo] : [])], pieces, title: title?.r ?? null, titleW: title?.r[2] ?? 0, head: family(doc, o.d, 'head') };
+}
+const reads = new Map();
+/** A colour that reads on what is already there, and whether it needs a plate under it. need: how far apart they must be. */
+function readable(g, r, color, C, need, key) {
+  if (!reads.has(key)) {
+    if (reads.size > 1200) reads.clear();
+    dot.width = 24;
+    dot.height = 12;
+    const c = dot.getContext('2d', { willReadFrequently: true });
+    c.drawImage(g.canvas, Math.max(0, r.x), Math.max(0, r.y), Math.max(1, Math.min(g.canvas.width, r.w)), Math.max(1, r.h), 0, 0, 24, 12);
+    const a = c.getImageData(0, 0, 24, 12).data, m = [0, 0, 0];
+    let s = 0, s2 = 0;
+    const n = a.length / 4;
+    for (let i = 0; i < a.length; i += 4) { const v = (0.2126 * a[i] + 0.7152 * a[i + 1] + 0.0722 * a[i + 2]) / 255; s += v; s2 += v * v; for (let k = 0; k < 3; k++) m[k] += a[i + k]; }
+    const mean = `#${m.map((v) => Math.round(v / n).toString(16).padStart(2, '0')).join('')}`, rough = Math.sqrt(Math.max(0, s2 / n - (s / n) ** 2));
+    let best = color;
+    if (contrast(color, mean) < need) best = [C.ink, C.paper, C.a, '#ffffff', '#101014'].reduce((x, y) => (contrast(y, mean) > contrast(x, mean) + 0.4 ? y : x));
+    reads.set(key, { color: best, plate: rough > 0.2 || contrast(best, mean) < need * 0.75, mean });
+  }
+  return reads.get(key);
 }
 function chatRows(g, doc, d, l, w) {
   const size = l.size ?? 50, padX = size * 0.93, padY = size * 0.6, maxW = w * 0.72, font = cssFont(doc, d, { font: l.font ?? 'body', weight: 400 })(size);
@@ -323,10 +389,16 @@ function move2(move, p) {
 }
 const filterOf = (l) => [l.bright !== undefined && `brightness(${l.bright})`, l.sat !== undefined && `saturate(${l.sat})`].filter(Boolean).join(' ');
 
+/** What a style puts round a cut-out, in colours. */
+function fxOf(l, e) {
+  if (!l.fx || l.fx === 'none') return null;
+  const C = e.art?.C ?? { ink: '#302d28', paper: '#fffdf8', a: '#173d35', c: '#d6a39a' }, p = e.art?.s.piece ?? {};
+  return { type: l.fx, color: C[p.tone] ?? (l.fx === 'glow' ? C.c ?? C.a : l.fx === 'hard' || l.fx === 'line' ? C.ink : '#ffffff'), a: C.a, c: C.c, lift: p.lift, t: e.still ? 0.3 : e.t, seed: e.art?.seed ?? 1, dark: e.art?.s.dark };
+}
 /** A cut-out in a box, with its own place and movement. */
 function laid(g, m, l, r, e, { p, kick = 0, move = 'zoom' }) {
   const z = e.still ? { zoom: 1, rot: 0, shift: [0, 0] } : move2(['zoom', 'out', 'in', 'pan', 'swing', 'drift', 'still'].includes(l.move) ? l.move : move, p);
-  lay(g, m, r.x, r.y, r.w, r.h, { scale: (l.zoom ?? 1) * z.zoom * (1 + 0.04 * kick), rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: filterOf(l), shift: [z.shift[0] + 0.5 - (l.fx ?? 0.5), z.shift[1] + 0.5 - (l.fy ?? 0.5)] });
+  lay(g, m, r.x, r.y, r.w, r.h, { fx: fxOf(l, e), scale: (l.zoom ?? 1) * z.zoom * (1 + 0.04 * kick), rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: filterOf(l), shift: [z.shift[0] + 0.5 - (l.fx ?? 0.5), z.shift[1] + 0.5 - (l.fy ?? 0.5)] });
 }
 
 /** A picture covering a box, with its own crop and movement. */
@@ -443,7 +515,7 @@ D.piece = (g, l, r, e, rects) => {
       const f = filterOf(l);
       if (f && !c.matte) g.filter = f;
       if (l.flip && !c.matte) { g.translate(r.x * 2 + r.w, 0); g.scale(-1, 1); }
-      place(g, c, r.x, r.y + z.shift[1] * r.h, r.w, r.h, { scale: (l.zoom ?? 1) * (c.photo ? 1 : c.matte ? 0.93 : 0.98) * z.zoom, rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: f });
+      place(g, c, r.x, r.y + z.shift[1] * r.h, r.w, r.h, { fx: c.matte ? fxOf(l, e) : null, scale: (l.zoom ?? 1) * (c.photo ? 1 : c.matte ? 0.93 : 0.98) * z.zoom, rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: f });
     }
   }
   g.restore();
@@ -545,7 +617,8 @@ D.card = (g, l, r, e) => {
   const { doc, d } = e, slug = Number.isInteger(l.slot) ? doc.slots[l.slot] : null;
   const font = cssFont(doc, d, { font: l.font ?? 'head', weight: l.weight ?? 500, italic: l.italic !== false });
   const words = say(l.text, doc, d, l);
-  const inkC = ink(doc, d, l.color ?? 'forest'), paper = ink(doc, d, l.paper ?? 'white'), rim = ink(doc, d, l.edge ?? 'gold');
+  const paper = ink(doc, d, l.paper ?? 'white'), rim = ink(doc, d, l.edge ?? 'gold'), want0 = ink(doc, d, l.color ?? 'forest');
+  const inkC = e.art && contrast(want0, paper) < 3 ? [e.art.C.ink, e.art.C.d, e.art.C.paper, '#2a1a0c'].reduce((a, b) => (contrast(b, paper) > contrast(a, paper) ? b : a)) : want0;
   g.save();
   g.letterSpacing = '0px';
   const f = fit(g, words || ' ', { font, size: Math.min(220, l.size ?? 168), min: 60, maxW: 1060, maxLines: 5, maxH: 640, lead: 1.1 });
@@ -588,6 +661,19 @@ D.card = (g, l, r, e) => {
 };
 
 D.shape = (g, l, r, e) => {
+  const K = e.art;
+  if (K && l.shape === 'rect' && !l.stroke && l.fill !== 'none' && !l.plain && r.w > 120 * e.u && r.h > 100 * e.u) {
+    const c = ink(e.doc, e.d, l.fill), tone = K.s.dark && l.fill === 'forest' ? K.C.ground2 : c;
+    // A ground of its own is the style's ground again; a tile or a half is the style's plate.
+    if (r.w >= e.w * 0.99 && r.h >= e.h * 0.95) { g.save(); g.globalAlpha *= e.alpha; back(g, { ...K, ground: tone, calm: tone, n: K.n + 1 + (hash(l.id) % 3) }); g.restore(); return; }
+    const half = !l.radius, m = half ? 16 * e.u : 0;
+    g.save();
+    g.globalAlpha *= e.alpha / (half ? 1 : Math.max(0.001, l.op ?? 1));
+    turnAbout(g, l, r);
+    tile(g, { x: r.x + m, y: r.y + m, w: r.w - m * 2, h: r.h - m * 2 }, K.s.shape.kind, { u: e.u, C: K.C, fill: tone, radius: l.radius ?? 26 });
+    g.restore();
+    return;
+  }
   g.save();
   g.globalAlpha *= e.alpha;
   turnAbout(g, l, r);
@@ -609,8 +695,8 @@ D.shape = (g, l, r, e) => {
 D.text = (g, l, r, e, rects) => {
   const q = rects.get(l.id), f = q.f;
   if (!f) return;
-  const { doc, d, u } = e, font = cssFont(doc, d, l), color = ink(doc, d, l.color ?? 'ink');
-  let lines = f.lines;
+  const { doc, d, u } = e, font = cssFont(doc, d, l), K = e.art;
+  let color = ink(doc, d, l.color ?? 'ink'), lines = f.lines;
   const type = l.in?.type ?? 'none';
   if (type === 'guess' && !e.still) {
     const reveal = clamp((e.t - e.dur * (l.in.at ?? 0.42)) / 0.5);
@@ -627,6 +713,20 @@ D.text = (g, l, r, e, rects) => {
     g.roundRect(r.x, r.y, r.w, r.h, Math.min(16 * u, r.h / 2));
     g.fill();
   }
+  let fx = l.fx && l.fx !== 'none' ? l.fx : null;
+  if (K) {
+    // A style may put anything behind the words: they keep to a colour that reads there.
+    const w = Math.min(r.w, inkWidth(g, doc, d, l, f) * u), tx = l.align === 'center' ? r.x + (r.w - w) / 2 : l.align === 'right' ? r.x + r.w - w : r.x;
+    const own = ['foil', 'chrome', 'brass', 'retro', 'cut', 'hard', 'wave', 'inflate', 'block', 'glitch', 'neon'].includes(fx), seen = readable(g, { x: tx, y: r.y, w, h: r.h }, color, K.C, f.size > 60 ? 3 : 4.2, `${K.id}${doc.style.tone ?? ''}${e.sc.id}${l.id}${K.ground}${color}${Math.round(tx / u)},${Math.round(r.y / u)},${Math.round(w / u)}|${JSON.stringify(e.sc.bg)}`);
+    if (!l.back) color = seen.color;
+    // Gold on cream can't be read: there it's plain.
+    const metal = { foil: '#d8a850', brass: '#d9a441', chrome: '#dfe6f5', retro: K.C.a, neon: K.C.paper }[fx];
+    if (metal && contrast(metal, seen.mean) < 2.2) fx = null;
+    if (seen.plate && !l.back && !own && l.id !== 'logo') { g.fillStyle = contrast(color, K.C.panel) > contrast(color, K.ground) ? K.C.panel : K.ground; g.globalAlpha *= 0.92; g.beginPath(); g.roundRect(tx - 18 * u, r.y - 10 * u, w + 36 * u, r.h + 18 * u, 14 * u); g.fill(); g.globalAlpha /= 0.92; }
+  }
+  const pal = K?.C ?? { ink: ink(doc, d, 'ink'), paper: '#fffdf8', a: ink(doc, d, 'forest'), b: ink(doc, d, 'gold'), c: ink(doc, d, 'blush'), d: ink(doc, d, 'muted') };
+  const bold = [pal.a, pal.c, pal.d, pal.b].filter((v) => contrast(v, K?.ground ?? '#f4f0e6') > 1.7);
+  const how = fx ? { css: font(f.size * u), size: f.size * u, track: (l.track ?? 0) * u, align: l.align, fx, C: pal, t: e.t, still: e.still, color: fx === 'inflate' || fx === 'block' ? bold[(K?.n ?? 0) % Math.max(1, bold.length)] ?? pal.a : color, bright: [pal.paper, pal.b, pal.c, pal.d].map((v, i, a) => a[(i + (K?.n ?? 0) + 1) % 4]).find((v) => contrast(v, K?.ground ?? '#ffffff') > 1.35) ?? pal.paper, accents: [pal.a, pal.c, pal.b, pal.d].filter((v) => contrast(v, '#fffdf6') > 1.4) } : null;
   g.font = font(f.size * u);
   g.letterSpacing = `${(l.track ?? 0) * u}px`;
   g.fillStyle = color;
@@ -636,18 +736,18 @@ D.text = (g, l, r, e, rects) => {
   const x = (l.align === 'center' ? r.x + r.w / 2 + ((l.track ?? 0) * u) / 2 : l.align === 'right' ? r.x + r.w - pad : r.x + pad);
   const grow = type === 'guess' && !e.still ? 1 + 0.05 * Math.max(0, 1 - Math.max(0, e.t - e.dur * (l.in.at ?? 0.42) - 0.5) * 4) * (e.t > e.dur * (l.in.at ?? 0.42) + 0.5 ? 1 : 0) : 1;
   const total = lines.join('').length;
-  let letters = type === 'type' && !e.still ? Math.floor(clamp((e.t - (l.in.at ?? 0)) / (l.in.dur ?? Math.max(0.8, total * 0.05))) * total) : Infinity;
+  let left = type === 'type' && !e.still ? Math.floor(clamp((e.t - (l.in.at ?? 0)) / (l.in.dur ?? Math.max(0.8, total * 0.05))) * total) : Infinity;
   const reveal = type === 'lines' && !e.still ? ease((e.t - (l.in.at ?? 0.1)) / (l.in.dur ?? 0.65)) * 1.0001 : 1;
   lines.forEach((ln, i) => {
     const o = type === 'lines' ? clamp(reveal * lines.length - i) : 1;
     if (o <= 0) return;
-    const part = letters === Infinity ? ln : ln.slice(0, Math.max(0, letters));
-    letters -= ln.length;
+    const part = left === Infinity ? ln : ln.slice(0, Math.max(0, left));
+    left -= ln.length;
     g.save();
     g.globalAlpha *= o;
     const y = r.y + pad + (f.size * 0.8 + i * f.lead) * u + (1 - o) * 26 * u;
     if (grow !== 1) { g.translate(x, y); g.scale(grow, grow); g.translate(-x, -y); }
-    g.fillText(part, x, y);
+    if (how && part) letters(g, part, x - (l.align === 'center' ? ((l.track ?? 0) * u) / 2 : 0), y, { ...how, text: part }); else g.fillText(part, x, y);
     g.restore();
   });
   g.restore();
@@ -665,7 +765,7 @@ D.list = (g, l, r, e) => {
     const t = say(item, doc, d, l);
     g.font = font(size);
     while (size > 14 && g.measureText(t).width > r.w) g.font = font((size -= 1));
-    g.fillStyle = ink(doc, d, l.color ?? 'ink');
+    g.fillStyle = e.art ? readable(g, { x: r.x, y: r.y + i * row + row * 0.2, w: Math.min(r.w, g.measureText(t).width), h: row * 0.6 }, ink(doc, d, l.color ?? 'ink'), e.art.C, 4, `${e.art.id}${doc.style.tone ?? ''}${e.sc.id}${l.id}${i}${e.art.ground}${Math.round(r.y / u)}`).color : ink(doc, d, l.color ?? 'ink');
     g.textAlign = l.align ?? 'left';
     g.fillText(t, l.align === 'center' ? r.x + r.w / 2 : l.align === 'right' ? r.x + r.w : r.x, r.y + i * row + row * 0.636);
     g.restore();
@@ -750,9 +850,10 @@ export function drawScene(g, doc, sc, o) {
   g.imageSmoothingQuality = 'high';
   g.textBaseline = 'alphabetic';
   g.letterSpacing = '0px';
-  const rects = layout(g, doc, sc, o.d);
-  drawBg(g, sc, base);
-  for (const l of sc.layers) {
+  const rects = layout(g, doc, sc, o.d), layers = sc.layers.map((l) => dress(doc, l));
+  base.art = artOf(g, doc, sc, o, u, rects, layers);
+  if (base.art && sc.art !== false && (sc.bg?.type ?? 'color') !== 'image' && sc.bg?.type !== 'cloth') back(g, base.art); else drawBg(g, sc, base);
+  for (const l of layers) {
     if (l.hide || l.id === o.skip) continue;
     const q = rects.get(l.id);
     if (!q || !D[l.type]) continue;
@@ -788,6 +889,7 @@ export function drawScene(g, doc, sc, o) {
     try { D[l.type](g, l, r, e, rects); } catch (err) { console.error(l.type, l.id, err); }
     g.restore();
   }
+  if (base.art && sc.art !== false) over(g, base.art);
   g.restore();
   return rects;
 }
@@ -829,7 +931,7 @@ export function frame(g, doc, tl, t, { w, h, d, three = null }) {
     const shot = tl.shots[n];
     return drawScene(ctx, doc, shot.s, { w, h, d, three, t: t - shot.at, dur: shot.dur, first: n === 0, n });
   };
-  const since = t - tl.shots[i].at, trans = tl.shots[i].s.trans ?? 'slide';
+  const st = styleOf(doc), own = tl.shots[i].s.trans ?? 'slide', since = t - tl.shots[i].at, trans = st && own === 'slide' ? st.trans[i % st.trans.length] : own;
   if (i === 0 || since >= OVERLAP || trans === 'cut') return one(i, g);
   one(i - 1, g);
   layer ??= document.createElement('canvas');

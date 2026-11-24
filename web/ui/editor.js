@@ -653,7 +653,7 @@ function pickLayer(l, more) {
 function paintSide() {
   paintLeft();
   const side = E.side, y = side.scrollTop;
-  const tabs = h('div', { class: 'tabs' }, [['layer', E.sel.size > 1 ? `${E.sel.size} picked` : one() ? NAMES[one().type] : 'Layer'], ['picture', 'Picture'], ['post', 'Post']].map(([k, l]) => h('button', { class: E.tab === k ? 'on' : '', disabled: k === 'layer' && !E.sel.size, onclick: () => { E.tab = k; paintSide(); } }, l)));
+  const tabs = h('div', { class: 'tabs' }, [['layer', E.sel.size > 1 ? `${E.sel.size} picked` : one() ? NAMES[one().type] : 'Layer'], ['picture', 'Picture'], ['style', 'Style'], ['post', 'Post']].map(([k, l]) => h('button', { class: E.tab === k ? 'on' : '', disabled: k === 'layer' && !E.sel.size, onclick: () => { E.tab = k; paintSide(); } }, l)));
   side.replaceChildren(tabs, h('div', { class: 'body' }, panel(E, api)));
   side.scrollTop = y;
 }

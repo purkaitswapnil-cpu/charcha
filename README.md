@@ -41,7 +41,9 @@ Every post, story, reel and ad is made of layers. Click **Edit** (or the picture
 | Change how it moves | **Move**, or **Turn it** and drag it on the picture (wheel for size). Start and End set the two ends |
 | Change words | Double-click them. **Name · price** adds words that follow the piece |
 | Font, colour, size | In the panel. **Post → Style** changes the whole post; **Use for everything** or **Setup → Brand** changes the brand. Add your own font files |
-| Background | **Picture**: colour, blend, photo or cloth |
+| Style | **Style**: Winniee's own or any of 19, in their colours or yours. **Another drawing** redraws it. Nothing else on the post changes, so switch as often as you like |
+| Effects | Lettering (**Effect**) and a cut-out's **Edge**, on any layer, in any style |
+| Background | **Picture**: colour, blend, photo or cloth. **Pattern** takes a style's drawing off |
 | A product's own background | Off by itself, on every product picture: studio shots, close-ups, your photos. **Look → Background** turns it back on; ↓ saves the cut-out as a PNG. **Shadow** and, for clear resin shot on white, **Clear** |
 | Add | Text, piece, photo, shape, together, gift box, card, list, chat, arrow on the left; or drop or paste a picture |
 | Arrange | Drag, resize, tilt, align, reorder, hide, lock. Arrow keys nudge. Ctrl+Z, Ctrl+C, Ctrl+V (also between posts), Ctrl+D |
@@ -50,6 +52,23 @@ Every post, story, reel and ad is made of layers. Click **Edit** (or the picture
 | Keep it | **Post → Save as design**: it's in Make for any piece |
 
 The first change makes the post its own. **Start over** goes back to the idea.
+
+## Making more
+
+**Make** suggests posts, reels and stories that are ready to use. Choose as much as you like and leave the rest to it: the kind, the type (Gift finder, Close up, This or that…), the style, the piece, the colours, the date, how many. Click a suggestion to open it, **+** to put it on the next free day, **Make 4** to add four and make their files. Point at a reel to play it. In **Gallery**, **+** on anything makes more like it. **Month → Styles** restyles everything planned and untouched (the opening nine stay in Winniee's own). **Setup → Styles** says which styles the plan may use.
+
+The 19: Skeuomorphism, Neumorphism, Art Nouveau, Liquid chrome, De Stijl, Memphis, Psychedelic, Vaporwave, Steampunk, Grunge, Paper cutout, Glitch, Anti-design, 3D inflated, Isometric, Ukiyo-e, Brutalism, Bauhaus, Mid-century modern. A style's drawing follows the layout (it frames the piece and keeps off the words), and words that wouldn't read on it change colour by themselves.
+
+## Google Drive
+
+Charcha can keep everything it makes in your Google Drive, in **Charcha / month / post**, as it's made. It sees only the files it put there.
+
+1. [console.cloud.google.com](https://console.cloud.google.com): make a project (free, no card), then **APIs & Services → Library → Google Drive API → Enable**.
+2. **OAuth consent screen**: External, any name, your email. Then **Publish app** (no review is needed for this; without it Google asks again every week).
+3. **Credentials → Create credentials → OAuth client ID → Desktop app**. Copy the ID and the secret into `.env` as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and start Charcha again.
+4. **Setup → Google Drive → Connect**, say yes in the browser. **Keep everything** sends what's already made.
+
+Or, if Google Drive for desktop is on the laptop, put its folder in `.env` as `DRIVE_DIR`; nothing else is needed.
 
 ## Real products
 
@@ -76,7 +95,7 @@ The laptop must be on and Charcha open at posting time. Anything more than three
 
 ## How it works
 
-It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. A post is a document of layers (`web/shared/doc.js`); formats only make the first one. One drawing engine (`web/engine/layers.js`) makes the preview and the final file, so what you approve is what you get. 3D (`stage3d.js`) is drawn over whatever is behind it, and its camera moves (`web/shared/poses.js`) are fitted to any piece. Plans are in `data/`, files in `out/`.
+It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. A post is a document of layers (`web/shared/doc.js`); formats only make the first one. A style (`web/shared/styles.js`) belongs to the document: grounds, frames and overlays in `web/engine/art.js`, shaders in `gl.js`, lettering in `type.js`; fonts are all open licence (`web/fonts/LICENCES.txt`). One drawing engine (`web/engine/layers.js`) makes the preview and the final file, so what you approve is what you get. 3D (`stage3d.js`) is drawn over whatever is behind it, and its camera moves (`web/shared/poses.js`) are fitted to any piece. Plans are in `data/`, files in `out/`.
 
 **Cut-outs** (`lib/nobg.mjs`): a 3D piece is shot again with nothing behind it, over white and over black, so clear resin stays clear and tinted resin keeps its colour on any ground. Any other photo goes through BiRefNet lite (MIT, `data/models/`, from huggingface.co/onnx-community/BiRefNet_lite-ONNX, `model_fp16.onnx`), run on the laptop's own graphics chip with `onnxruntime-node` (`npm i onnxruntime-node --no-save --ignore-scripts`). `lib/slim.mjs` rewrites the model once so it fits a laptop (2.6 GB, about 10 s a photo), and `lib/cutout.mjs` sets the edge from the photo's own pixels, opens chain links, takes the old background's colour out of the rim and keeps a real shadow. Without the model, only pieces on a plain sheet are cut out. Cut-outs are kept in `data/nobg/`.
 

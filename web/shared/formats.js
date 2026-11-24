@@ -28,7 +28,7 @@ const WHEN = {
 };
 const STUCK = ['What do I get her?', 'She said “nothing”. Get her this.', 'No idea what to get her?', 'Gifting her? Start here.'];
 /** What picks between wordings: the item, and how often it has been shuffled. */
-const v = (it) => `${it.id}~${it.v ?? 0}`;
+const v = (it) => `${it.seedId ?? it.id}~${it.v ?? 0}`;
 /** The gift finder's picks, the rested ones first, best first among equals. */
 const rested = (slugs, ctx, n) => [...slugs].map((s, i) => ({ s, r: Math.min(21, ctx.freshness(s)) - i * 1.5 })).sort((a, b) => b.r - a.r).slice(0, n).map((x) => x.s);
 const PARTNER = ['wife', 'girlfriend'];
@@ -51,7 +51,7 @@ const priced = (p) => `${p.name}, ${inr(p.price)}`;
 const recipientLabel = (d, id) => d.gifting.recipients.find((r) => r.id === id)?.label ?? '';
 const budgetMax = (d, id) => d.gifting.budgets.find((b) => b.id === id)?.max ?? null;
 const budgetLabel = (d, id) => (budgetMax(d, id) ? `Under ${inr(budgetMax(d, id))}` : '');
-const theme = (item, n = 0) => item.params.theme ?? THEMES[(hash(item.id) + n) % 3];
+const theme = (item, n = 0) => item.params.theme ?? THEMES[(hash(item.seedId ?? item.id) + n) % 3];
 const hookText = (item, d, fallback) => d.hooks.find((h) => h.id === item.params.hook)?.text ?? fallback;
 const meaning = (p) => (p.facts.meaning && !/paint/i.test(p.facts.meaning) ? p.facts.meaning : p.description[0].split(/(?<=\.)\s/)[0]);
 const pieceScene = (p, o = {}) => ({ scene: 'piece', slug: p.slug, text: p.name, sub: p.gift, price: inr(p.price), ...o });
@@ -375,6 +375,7 @@ export function build(item, d, settings) {
   const caption = item.kind === 'story' ? '' : item.caption ?? f.caption(item, texts, d, ctx);
   // Once it has been edited, the post is its own document; until then the format makes one.
   const doc = item.doc ?? compile({ kind: item.kind, size: SIZES[item.kind], scenes }, d);
+  if (!item.doc && item.look) doc.style = { look: item.look, ...(item.tone === 'brand' ? { tone: 'brand' } : {}), ...(item.lookSeed ? { seed: item.lookSeed } : {}) };
   return {
     kind: item.kind, size: SIZES[item.kind], format: f.id, texts, doc, caption, ai: usesModel(doc), slugs: shown(doc),
     sticker: item.kind === 'story' && f.sticker ? f.sticker(item, d) : null, alt: alts(doc, d), words: words(doc, d),

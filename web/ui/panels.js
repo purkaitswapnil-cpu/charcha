@@ -6,7 +6,8 @@ import { FORMATS, build, create, format, picksUnder } from '/shared/formats.js';
 import { check, stops } from '/shared/rules.js';
 import { ink, isBare, lookOf, pictureOf } from '/engine/layers.js';
 import { app, btn, call, copy, cutOut, h, icon, post, seg, three, toast, tryIt } from './core.js';
-import { check as tick, chips, choose, closePop, colours, cover1, fonts, library, num, part, pieceGrid, pop, shootFor, tools, two } from './controls.js';
+import { FXS, FX_NAME, PIECE_FX, STYLES, styleOf } from '/shared/styles.js';
+import { check as tick, chips, choose, closePop, colours, cover1, fonts, library, num, part, pieceGrid, pop, shootFor, styleThumb, tools, two } from './controls.js';
 
 const KIND = { post: 'Post', reel: 'Reel', story: 'Story' };
 const MOVE = { sweep: 'Sweep', spin: 'Spin', sway: 'Sway', low: 'Low', macro: 'Close', lay: 'Above', drift: 'Drift', near: 'Near', turn: 'Full turn', still: 'Still' };
@@ -18,6 +19,7 @@ const CLOTH = { ivory: 'Ivory', stone: 'Stone', blush: 'Blush', roseSilk: 'Rose 
 export function panel(E, api) {
   if (E.tab === 'layer' && E.sel.size) return layerPanel(E, api);
   if (E.tab === 'post') return postPanel(E, api);
+  if (E.tab === 'style') return stylePanel(E, api);
   return picturePanel(E, api);
 }
 /** Sets a layer's own values. undefined takes one away. */
@@ -60,6 +62,7 @@ function textPart(E, api, l, set) {
       bank.length ? btn('Lines', 'list', (e) => pop(e.currentTarget, h('div', { class: 'hooks' }, bank.map((x) => h('button', { onclick: () => { closePop(); set({ text: x.text }); } }, x.text))), { width: 380 })) : null,
       btn('Name · price', 'piece', (e) => pop(e.currentTarget, h('div', { class: 'col' }, E.doc.slots.map((s, i) => h('div', { class: 'row tight' }, h('img', { class: 'mini', src: cover1(s), alt: '' }), h('div', { class: 'chips' }, TOKENS.map((k) => h('button', { onclick: () => { closePop(); put(k, i); } }, { name: 'Name', price: 'Price', line: 'Line', short: 'About', meaning: 'Meaning', more: 'More', with: 'With' }[k])))))), { width: 400 })))),
   part('Type', ...typePart(E, api, l, set),
+    choose('Effect', [['', styleOf(E.doc) ? 'As the style' : 'Plain'], ...FXS.map((k) => [k, FX_NAME[k]]).slice(styleOf(E.doc) ? 0 : 1)], l.fx ?? '', (v) => set({ fx: v || undefined })),
     num('Line height', l.lead ?? 1, { min: 0.7, max: 2, step: 0.02, def: 1 }, (v, done) => set({ lead: v }, done, { quiet: true })),
     num('Spacing', l.track ?? 0, { min: -10, max: 60, step: 0.5, def: 0 }, (v, done) => set({ track: v || undefined }, done, { quiet: true })),
     num('Most lines', l.lines ?? 3, { min: 1, max: 12, step: 1 }, (v, done) => set({ lines: v }, done, { quiet: true })),
@@ -135,8 +138,10 @@ function ground(E, api, l, set, src) {
   if (c.why) return row(h('span', { class: 'soft' }, WHY[c.why] ?? WHY.failed), btn('', 'sync', async (e) => { delete app.d.cuts[src]; const i = await tryIt(() => cutOut(src), e.currentTarget); if (i) app.d.cuts[src] = i; api.paintSide(); api.redraw(); }, '', { name: 'Try again' }));
   return row(pick(bare ? 'cut' : 'keep'), h('a', { class: 'btn ic', href: `${c.png}&save=${src.split('/').pop().replace(/\.\w+$/, '')}.png`, title: 'Save as PNG', 'aria-label': 'Save as PNG' }, icon('down')));
 }
+const ROUND = { none: 'Plain', sticker: 'Sticker', hard: 'Hard shadow', glow: 'Glow', ghost: 'Ghost', torn: 'Torn', line: 'Outline', soft: 'Soft' };
 /** For a product with nothing behind it: its shadow, and how clear its clear parts are. */
 const bareTune = (l, set, c) => [
+  choose('Edge', [['', 'As the style'], ...PIECE_FX.filter((k) => k !== 'soft').map((k) => [k, ROUND[k]])], l.fx ?? '', (v) => set({ fx: v || undefined })),
   num('Shadow', l.shadow ?? 0.24, { min: 0, max: 0.48, step: 0.02, def: 0.24 }, (v, done) => set({ shadow: v === 0.24 ? undefined : v }, done, { quiet: true })),
   c?.kind === 'photo' && c.sheet === 'white' ? num('Clear', l.glass ?? 0, { min: 0, max: 1, step: 0.05, def: 0 }, (v, done) => set({ glass: v || undefined }, done, { quiet: true })) : null,
 ].filter(Boolean);
@@ -251,25 +256,42 @@ function picturePanel(E, api) {
       ...(b.type === 'image' ? [btn(b.src ? 'Change' : 'Choose', 'photo', (e) => library(e.currentTarget, { slug: E.doc.slots[0], value: b.src, on: (m) => set({ src: m.src }) }), 'go'), num('Zoom', b.zoom ?? 1, { min: 1, max: 4, step: 0.02, def: 1 }, (v, done) => set({ zoom: v }, done, { quiet: true })), num('Across', b.fx ?? 0.5, { min: 0, max: 1, step: 0.01, def: 0.5 }, (v, done) => set({ fx: v }, done, { quiet: true })), num('Up, down', b.fy ?? 0.5, { min: 0, max: 1, step: 0.01, def: 0.5 }, (v, done) => set({ fy: v }, done, { quiet: true })), num('Blur', b.blur ?? 0, { min: 0, max: 60, step: 1, def: 0 }, (v, done) => set({ blur: v || undefined }, done, { quiet: true })), api.reel() ? chips(Object.entries(MOVE2), b.move ?? 'still', (v) => set({ move: v })) : null] : []),
       b.type === 'cloth' ? h('div', { class: 'lib' }, Object.entries(CLOTH).map(([k, n]) => h('div', { class: 'lt' }, h('button', { class: b.name === k ? 'on' : '', title: n, onclick: () => set({ name: k }) }, h('img', { src: `/cloth/${k}.jpg`, alt: n, loading: 'lazy' }))))) : null,
       b.type === 'image' || b.type === 'cloth' ? num('Shade', b.shade ?? 0, { min: 0, max: 0.9, step: 0.02, def: 0 }, (v, done) => set({ shade: v || undefined }, done, { quiet: true })) : null,
+      styleOf(E.doc) && (b.type === 'color' || b.type === 'two') ? tick('Pattern', s.art !== false, (v) => api.change((d, x) => { if (v) delete x.art; else x.art = false; })) : null,
       E.doc.scenes.length > 1 ? btn('On every picture', 'dup', () => api.change((d, x) => { for (const q of d.scenes) q.bg = structuredClone(x.bg); })) : null),
     api.reel() ? part('Time', num('Beats', s.beats ?? 4, { min: 0.5, max: 24, step: 0.5 }, (v, done) => api.change((d, x) => { x.beats = v; }, done, { quiet: true })), E.i ? choose('Comes in', Object.entries(TRANSN), s.trans ?? 'slide', (v) => api.change((d, x) => { x.trans = v; })) : null) : null);
 }
 
+/* ------------------------------ the style ------------------------------ */
+
+function stylePanel(E, api) {
+  const st = E.doc.style ?? {}, look = st.look ?? null, slug = E.doc.slots[0];
+  // Until it has been edited, a post keeps following its idea, in any style.
+  const set = (p) => (E.edited || E.ad ? api.change((d) => { d.style = { ...(d.style ?? {}), ...p }; for (const k of Object.keys(d.style)) if (d.style[k] === undefined || d.style[k] === null) delete d.style[k]; }) : api.patch({ ...('look' in p ? { look: p.look ?? null } : {}), ...('tone' in p ? { tone: p.tone ?? null } : {}), ...('seed' in p ? { lookSeed: p.seed ?? null } : {}) }, { redo: true }));
+  const tile = (id, name) => h('button', { class: (look ?? 'brand') === id ? 'on' : '', title: name, onclick: () => set({ look: id === 'brand' ? undefined : id }) }, styleThumb(id, { slug, tone: st.tone, w: 96 }), h('span', {}, name));
+  return h('div', { class: 'col' },
+    part('', h('div', { class: 'stg' }, tile('brand', 'Winniee'), STYLES.map((s) => tile(s.id, s.name)))),
+    look ? part('', seg([['own', 'Style’s colours'], ['brand', 'Winniee’s colours']], st.tone === 'brand' ? 'brand' : 'own', (v) => set({ tone: v === 'brand' ? 'brand' : undefined })), btn('Another drawing', 'shuffle', () => set({ seed: Math.floor(Math.random() * 900) + 1 }))) : null,
+    lookPart(E, api));
+}
+
 /* ------------------------------ the post ------------------------------ */
 
-function postPanel(E, api) {
-  const it = E.it, f = format(it.format);
+/** Its fonts and its own colours. */
+function lookPart(E, api) {
   const restyle = (p, done = true) => api.change((d) => { d.style = { ...(d.style ?? {}), ...p }; for (const k of Object.keys(d.style)) if (d.style[k] === undefined) delete d.style[k]; }, done);
   const st = E.doc.style ?? {};
-  const changed = Object.keys(st).length > 0;
+  const changed = Boolean(st.head || st.body || Object.keys(st.colors ?? {}).length);
   const colourRow = (k) => {
     const v = ink(E.doc, app.d, k);
     return h('label', { class: 'pal', title: k }, h('input', { type: 'color', value: v, oninput: (e) => restyle({ colors: { ...(E.doc.style?.colors ?? {}), [k]: e.target.value } }, false), onchange: () => restyle({}) }), h('span', {}, k));
   };
-  return h('div', { class: 'col' },
-    part('Style', fonts('Headings', st.head ?? E.family('head'), (v) => restyle({ head: v }), { brand: false, shown: (x) => E.family(x) }), fonts('Text', st.body ?? E.family('body'), (v) => restyle({ body: v }), { brand: false, shown: (x) => E.family(x) }),
+  return part('Fonts and colours', fonts('Headings', st.head ?? E.family('head'), (v) => restyle({ head: v }), { brand: false, shown: (x) => E.family(x) }), fonts('Text', st.body ?? E.family('body'), (v) => restyle({ body: v }), { brand: false, shown: (x) => E.family(x) }),
       h('div', { class: 'pals' }, Object.keys(PALETTE).map(colourRow)),
-      h('div', { class: 'row tight' }, changed ? btn('Use for everything', 'brush', async () => { await tryIt(() => post('settings', { look: { head: E.family('head'), body: E.family('body'), colors: { ...(app.d.look?.colors ?? {}), ...(st.colors ?? {}) } } })); app.d.look = { head: E.family('head'), body: E.family('body'), colors: { ...(app.d.look?.colors ?? {}), ...(st.colors ?? {}) } }; restyle({ head: undefined, body: undefined, colors: undefined }); toast('Set for everything'); }) : null, changed ? btn('As the brand', 'auto', () => restyle({ head: undefined, body: undefined, colors: undefined })) : null)),
+      h('div', { class: 'row tight' }, changed ? btn('Use for everything', 'brush', async () => { await tryIt(() => post('settings', { look: { head: E.family('head'), body: E.family('body'), colors: { ...(app.d.look?.colors ?? {}), ...(st.colors ?? {}) } } })); app.d.look = { head: E.family('head'), body: E.family('body'), colors: { ...(app.d.look?.colors ?? {}), ...(st.colors ?? {}) } }; restyle({ head: undefined, body: undefined, colors: undefined }); toast('Set for everything'); }) : null, changed ? btn('As the style', 'auto', () => restyle({ head: undefined, body: undefined, colors: undefined })) : null));
+}
+function postPanel(E, api) {
+  const it = E.it, f = format(it.format);
+  return h('div', { class: 'col' },
     ...(E.ad ? [] : [it.kind === 'story' ? null : part('Caption', (() => { const ta = h('textarea', { rows: 7, value: api.captionOf(), 'aria-label': 'Caption', oninput: (e) => { it.caption = e.target.value; it.ownCaption = true; clearTimeout(E.capT); E.capT = setTimeout(() => api.patch({ caption: e.target.value }), 700); } }); return ta; })(), h('div', { class: 'row tight' }, btn('Copy', 'copy', () => copy(api.captionOf())), it.ownCaption ? btn('As written', 'auto', async () => { it.ownCaption = false; await api.patch({ caption: null }); api.paintSide(); }) : null)),
     part('', h('div', { class: 'two' }, h('label', { class: 'f' }, 'Date', h('input', { type: 'date', value: it.date, onchange: (e) => e.target.value && api.patch({ date: e.target.value }) })), h('label', { class: 'f' }, 'Time', h('input', { type: 'time', value: it.time, onchange: (e) => e.target.value && api.patch({ time: e.target.value }) }))),
       api.reel() ? h('label', { class: 'f' }, 'Music', h('select', { onchange: (e) => api.patch({ music: e.target.value === 'none' ? 'none' : e.target.value ? { style: e.target.value, seed: Math.floor(Math.random() * 99999) } : null }) }, [['', 'Best match'], ['none', 'None'], ...Object.keys(app.d.music).map((k) => [k, k.replace(/-/g, ' ')])].map(([v, l]) => h('option', { value: v, selected: v === (it.music === 'none' ? 'none' : it.music?.style ?? '') }, l)))) : null,

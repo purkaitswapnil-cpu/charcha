@@ -3,6 +3,7 @@
 // and its price everywhere. Works in the browser and in Node.
 import { inr } from './data.js';
 import { dayMonthLong } from './dates.js';
+import { FXS, PIECE_FX, style as design } from './styles.js';
 
 /** Room to leave clear of Instagram's own buttons, at 1080 wide. */
 export const SAFE = {
@@ -552,13 +553,13 @@ function cleanLayer(l, slots) {
   const pose = l.pose && typeof l.pose === 'object' ? put({ el: pair(l.pose.el, 2, 89), az: pair(l.pose.az, -360, 360), k: pair(l.pose.k, 0.1, 4), light: pair(l.pose.light, -360, 360), ry: pair(l.pose.ry, -1080, 1080), rz: pair(l.pose.rz, -360, 360), y: pair(l.pose.y, -2, 40), part: one(l.pose.part, ['all', 'detail'], undefined) }) : undefined;
   const three = { shadow: num(l.shadow, 0, 1, undefined), pose, punch: l.punch ? true : undefined };
   const extra = {
-    text: put({ text: str(l.text, 1200), ...words }),
-    piece: put({ slot: slot ?? 0, ...pic, ...three, auto: l.auto ? true : undefined, full: one(l.full, ['above', 'below', 'right', 'tile'], undefined), tile: l.tile ? str(l.tile, 40) : undefined, scene: l.scene ? true : undefined }),
+    text: put({ text: str(l.text, 1200), ...words, fx: one(l.fx, FXS, undefined), plain: l.plain ? true : undefined }),
+    piece: put({ slot: slot ?? 0, ...pic, ...three, auto: l.auto ? true : undefined, full: one(l.full, ['above', 'below', 'right', 'tile'], undefined), tile: l.tile ? str(l.tile, 40) : undefined, scene: l.scene ? true : undefined, fx: one(l.fx, PIECE_FX, undefined) }),
     group: put({ slots: list ?? [], look: one(l.look, ['3d', 'cut'], '3d'), first: l.first ? true : undefined, gap: num(l.gap, 0, 4, undefined), ...three }),
     box: put({ slot, open: Boolean(l.open), ...three, ribbon: l.ribbon === undefined ? undefined : colour(l.ribbon, 'gold'), colour: l.colour === undefined ? undefined : colour(l.colour, 'forest'), name: l.name === undefined ? undefined : str(l.name, 24) }),
     card: put({ text: str(l.text, 400), look: one(l.look, ['2d', '3d'], '3d'), slot, write: l.write ? true : undefined, paper: l.paper === undefined ? undefined : colour(l.paper, 'white'), edge: l.edge === undefined ? undefined : colour(l.edge, 'gold'), ...three, font: font(l.font), weight: words.weight, italic: l.italic === false ? false : undefined, size: words.size, color: words.color }),
-    photo: put({ ...pic, shadow: three.shadow }),
-    shape: put({ shape: one(l.shape, ['rect', 'ellipse', 'line'], 'rect'), fill: l.fill === 'none' ? 'none' : colour(l.fill, 'forest'), stroke: l.stroke === undefined ? undefined : colour(l.stroke), width: num(l.width, 0, 80, undefined), radius: num(l.radius, 0, 2000, undefined), glass: num(l.glass, 0, 80, undefined) }),
+    photo: put({ ...pic, shadow: three.shadow, fx: one(l.fx, PIECE_FX, undefined) }),
+    shape: put({ shape: one(l.shape, ['rect', 'ellipse', 'line'], 'rect'), fill: l.fill === 'none' ? 'none' : colour(l.fill, 'forest'), stroke: l.stroke === undefined ? undefined : colour(l.stroke), width: num(l.width, 0, 80, undefined), radius: num(l.radius, 0, 2000, undefined), glass: num(l.glass, 0, 80, undefined), plain: l.plain ? true : undefined }),
     list: put({ items: (Array.isArray(l.items) ? l.items : []).slice(0, 12).map((x) => str(x, 160)), row: num(l.row, 30, 500, 132), rule: l.rule === 'none' ? 'none' : l.rule === undefined ? undefined : colour(l.rule), ...words }),
     chat: put({ messages: (Array.isArray(l.messages) ? l.messages : []).slice(0, 14).map((m) => ({ me: Boolean(m?.me), text: str(m?.text, 240) })), mine: colour(l.mine, 'forest'), theirs: colour(l.theirs, 'white'), font: words.font, size: words.size }),
     arrow: put({ color: colour(l.color, 'forest') }),
@@ -581,11 +582,11 @@ export function clean(doc, d, sizes) {
   const st = doc.style ?? {};
   return {
     v: 1, kind: doc.kind, size: [...sizes[doc.kind]], slots: slots.length ? slots : [d.live[0].slug],
-    style: put({ head: font(st.head), body: font(st.body), colors: st.colors && typeof st.colors === 'object' ? Object.fromEntries(Object.entries(st.colors).filter(([k, v]) => k in PALETTE && /^#[0-9a-f]{6}$/i.test(v))) : undefined }),
+    style: put({ look: design(st.look)?.id, tone: one(st.tone, ['own', 'brand'], undefined), seed: num(st.seed, 0, 9999, undefined), head: font(st.head), body: font(st.body), colors: st.colors && typeof st.colors === 'object' ? Object.fromEntries(Object.entries(st.colors).filter(([k, v]) => k in PALETTE && /^#[0-9a-f]{6}$/i.test(v))) : undefined }),
     scenes: doc.scenes.slice(0, 20).map((sc) => {
       const seen = new Set();
       return {
-        id: fresh(str(sc?.id, 40).replace(/[^\w-]/g, ''), 's'), name: str(sc?.name, 40) || 'Picture', layout: str(sc?.layout, 20), beats: num(sc?.beats, 0.5, 40, 4), trans: one(sc?.trans, TRANS, 'slide'), bg: cleanBg(sc?.bg),
+        id: fresh(str(sc?.id, 40).replace(/[^\w-]/g, ''), 's'), name: str(sc?.name, 40) || 'Picture', layout: str(sc?.layout, 20), beats: num(sc?.beats, 0.5, 40, 4), trans: one(sc?.trans, TRANS, 'slide'), bg: cleanBg(sc?.bg), ...(sc?.art === false ? { art: false } : {}),
         layers: (Array.isArray(sc?.layers) ? sc.layers : []).slice(0, 60).map((l) => cleanLayer(l, Math.max(1, slots.length))).filter((l) => l && !seen.has(l.id) && seen.add(l.id)),
       };
     }),

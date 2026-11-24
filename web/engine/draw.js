@@ -134,11 +134,62 @@ function through(m, k) {
   }
   return m.glass.get(n);
 }
+/** The shape of a cut-out in one colour, small enough to work with. */
+function shapeOf(m) {
+  if (m.shape) return m.shape;
+  const k = Math.min(1, 760 / Math.max(m.W, m.H)), W = Math.max(2, Math.round(m.W * k)), H = Math.max(2, Math.round(m.H * k));
+  if (m.P) return (m.shape = made(W, H, (g) => { g.drawImage(m.P, 0, 0, W, H); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); }));
+  return (m.shape = made(W, H, (g) => {
+    g.drawImage(m.T, 0, 0, W, H);
+    const im = g.getImageData(0, 0, W, H), a = im.data, b = made(W, H, (q) => q.drawImage(m.B, 0, 0, W, H)).getContext('2d').getImageData(0, 0, W, H).data;
+    for (let i = 0; i < a.length; i += 4) { const v = Math.min(255, (255 - (a[i] + a[i + 1] + a[i + 2]) / 3) * 1.6 + Math.max(b[i], b[i + 1], b[i + 2]) * 0.5); a[i] = a[i + 1] = a[i + 2] = 255; a[i + 3] = v < 24 ? 0 : v; }
+    g.putImageData(im, 0, 0);
+  }));
+}
+/** That shape in a colour, grown by `r` (part of its size), rough: torn rather than cut. */
+function grown(m, color, r, rough = 0) {
+  const key = `${color}${r}${rough}`;
+  m.grown ??= new Map();
+  if (!m.grown.has(key)) {
+    const s = shapeOf(m), R = Math.max(1, Math.max(s.width, s.height) * r), pad = Math.ceil(R * 1.6) + 2;
+    m.grown.set(key, { pad, c: made(s.width + pad * 2, s.height + pad * 2, (g) => {
+      const n = Math.max(14, Math.round(R * 2.4));
+      for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2, q = R * (rough ? 0.7 + (((i * 7919) % 13) / 13) * rough : 1); g.drawImage(s, pad + Math.cos(a) * q, pad + Math.sin(a) * q); }
+      g.drawImage(s, pad, pad);
+      for (let i = 0; i < 3; i++) g.drawImage(g.canvas, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = color;
+      g.fillRect(0, 0, g.canvas.width, g.canvas.height);
+    }) });
+  }
+  return m.grown.get(key);
+}
+/** What goes round a cut-out: a sticker's edge, a hard shadow, a glow. True when it stands in for the cut-out's own shadow. */
+function halo(g, m, fx, s, at, full) {
+  const [x, y, w, h] = at, sh = shapeOf(m), k = w / sh.width, px = Math.max((m.box[2] - m.box[0]) * w, (m.box[3] - m.box[1]) * h);
+  const put = (o, dx = 0, dy = 0) => g.drawImage(o.c, x - o.pad * k + dx, y - o.pad * k + dy, o.c.width * k, o.c.height * k);
+  g.save();
+  g.globalAlpha = full;
+  g.globalCompositeOperation = 'source-over';
+  let own = true;
+  switch (fx.type) {
+    case 'sticker': case 'torn': { const o = grown(m, fx.color, fx.type === 'torn' ? 0.022 : 0.015, fx.type === 'torn' ? 0.75 : 0); g.shadowColor = `rgba(30,15,30,${fx.lift ? 0.42 : 0.32})`; g.shadowBlur = px * (fx.lift ? 0.05 : 0.025); g.shadowOffsetY = px * (fx.lift ? 0.026 : 0.012); g.shadowOffsetX = px * 0.008; put(o); break; }
+    case 'hard': put(grown(m, fx.color, 0.004), px * 0.034, px * 0.034); break;
+    case 'line': put(grown(m, fx.color, 0.0065)); own = false; break;
+    case 'glow': { g.shadowColor = fx.color; g.shadowBlur = px * 0.16; g.globalAlpha = full * 0.55; put(grown(m, fx.color, 0.002)); g.globalAlpha = full * 0.8; g.shadowBlur = px * 0.05; put(grown(m, fx.color, 0.003)); break; }
+    case 'ghost': { const beat = Math.floor(fx.t * 8), j = (beat * 7919) % 5 === 0 ? 2.4 : 1; g.globalCompositeOperation = fx.dark === false ? 'multiply' : 'screen'; g.globalAlpha = full * 0.8; put(grown(m, fx.c, 0.002), -px * 0.016 * j, px * 0.004); put(grown(m, fx.a, 0.002), px * 0.016 * j, -px * 0.004); break; }
+    default: own = false;
+  }
+  // What is round a piece never shows through it: clear and tinted parts keep the colour they have on a light ground.
+  if (['hard', 'line', 'glow', 'ghost'].includes(fx.type)) { g.shadowColor = 'transparent'; g.globalCompositeOperation = 'source-over'; g.globalAlpha = full; put(grown(m, '#f3eee4', 0.0005)); }
+  g.restore();
+  return own;
+}
 /**
  * Lays a cut-out in a box: the piece itself fills it, its shadow and whatever runs on (a chain) reach past it.
  * shadow: how strong its shadow is, 1 as it fell; glass: how far a photo's clear parts let the ground through.
  */
-export function lay(g, m, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = 'middle', shadow = 1, glass = 0, flip = false, filter = '', shift = [0, 0] } = {}) {
+export function lay(g, m, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = 'middle', shadow = 1, glass = 0, flip = false, filter = '', shift = [0, 0], fx = null } = {}) {
   const [bx0, by0, bx1, by1] = m.box, bw = (bx1 - bx0) * m.W, bh = (by1 - by0) * m.H, s = Math.min(w / bw, h / bh) * scale;
   const dh = bh * s, cx = x + w / 2 + shift[0] * w, cy = (align === 'bottom' ? y + h - dh / 2 : align === 'top' ? y + dh / 2 : y + h / 2) + shift[1] * h;
   const at = [-((bx0 + bx1) / 2) * m.W * s, -((by0 + by1) / 2) * m.H * s, m.W * s, m.H * s];
@@ -151,7 +202,8 @@ export function lay(g, m, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = '
   g.imageSmoothingQuality = 'high';
   g.filter = 'none';
   const put = (img, op, a = full, f = 'none') => { g.globalCompositeOperation = op; g.globalAlpha = a; g.filter = f || 'none'; g.drawImage(img, ...at); };
-  if (m.S) for (let k = Math.min(2, shadow); k > 0.01; k -= 1) put(m.S, 'multiply', full * Math.min(1, k));
+  const own = fx && halo(g, m, fx, s, at, full);
+  if (m.S && !own) for (let k = Math.min(2, shadow); k > 0.01; k -= 1) put(m.S, 'multiply', full * Math.min(1, k));
   if (m.P && glass > 0.02) {
     put(through(m, glass), 'multiply');
     m.lit ??= made(m.W, m.H, (q) => { q.fillStyle = '#000'; q.fillRect(0, 0, m.W, m.H); q.drawImage(m.P, 0, 0); });

@@ -2,7 +2,9 @@
 import { inr, photo } from '/shared/data.js';
 import { FONTS, PALETTE } from '/shared/doc.js';
 import { addFonts, ink } from '/engine/layers.js';
-import { app, btn, call, h, icon, post, start, toast, tryIt, upload } from './core.js';
+import { build } from '/shared/formats.js';
+import { style } from '/shared/styles.js';
+import { app, btn, call, h, icon, post, start, thumb, toast, tryIt, upload } from './core.js';
 import { ST, studioPanel } from './studio.js';
 
 /* ------------------------------ pop-ups ------------------------------ */
@@ -34,6 +36,7 @@ export function pop(anchor, content, { width = 340, after, wide = false } = {}) 
   return el;
 }
 addEventListener('pointerdown', (e) => { if (open && !open.el.contains(e.target) && !open.anchor?.contains?.(e.target)) closePop(); }, true);
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && open && !document.querySelector('dialog[open]')) closePop(); });
 export const popOpen = () => Boolean(open);
 
 /* ------------------------------ numbers and choices ------------------------------ */
@@ -102,6 +105,9 @@ export function fonts(label, value, on, { brand = true, shown } = {}) {
   } }, name);
   return h('div', { class: 'f' }, label ? h('span', {}, label) : null, b);
 }
+
+/** A sample of a style, on a piece. */
+export const styleThumb = (id, { slug, tone, w = 104 } = {}) => thumb(() => build({ id: 'style-sample', kind: 'post', format: 'macro', date: app.state.today, params: { slug: slug ?? 'amber-sandhya-hoops' }, texts: { title: style(id)?.name ?? 'Winniee' }, caption: null, look: id === 'brand' ? undefined : id, tone }, app.d, app.state.settings).doc, w);
 
 /* ------------------------------ pieces ------------------------------ */
 

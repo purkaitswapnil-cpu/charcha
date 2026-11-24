@@ -8,7 +8,8 @@ import { spawn } from 'node:child_process';
 import { DATA, OUT, PORT, WEB, WINNIEE, borrow, ffmpeg, hasWinniee, soundfont } from './lib/paths.mjs';
 import { load, save } from './lib/store.mjs';
 import { sync } from './lib/sync.mjs';
-import { DEFAULTS, fill, opening, problems } from './lib/plan.mjs';
+import { DEFAULTS, STYLE_IDS, fill, ideas, opening, problems, restyle } from './lib/plan.mjs';
+import { style as design } from './web/shared/styles.js';
 import * as render from './lib/render.mjs';
 import * as ads from './lib/ads.mjs';
 import * as phone from './lib/phone.mjs';
@@ -19,6 +20,7 @@ import * as real from './lib/real.mjs';
 import * as media from './lib/media.mjs';
 import * as nobg from './lib/nobg.mjs';
 import * as engine from './lib/mask.mjs';
+import * as drive from './lib/drive.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -40,7 +42,7 @@ let prices = knownPrices(d);
 let items = load('plan', []);
 const settings = () => {
   const s = { ...DEFAULTS, ...load('settings', {}) };
-  return { ...s, perWeek: { ...DEFAULTS.perWeek, ...s.perWeek }, times: { ...DEFAULTS.times, ...s.times }, styles: { ...DEFAULTS.styles, ...s.styles } };
+  return { ...s, perWeek: { ...DEFAULTS.perWeek, ...s.perWeek }, times: { ...DEFAULTS.times, ...s.times }, styles: { ...DEFAULTS.styles, ...s.styles }, designs: { ...DEFAULTS.designs, ...s.designs } };
 };
 const keep = () => save('plan', items.sort((a, b) => a.date.localeCompare(b.date) || toMinutes(a.time) - toMinutes(b.time) || a.id.localeCompare(b.id)));
 const find = (id) => {
@@ -57,7 +59,7 @@ const busy = new Map();
 
 const view = (it, s) => {
   const spec = build(it, d, s);
-  return { ...it, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), dummy: real.dummy(spec, d.real), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null };
+  return { ...it, look: it.doc?.style?.look ?? it.look ?? null, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), dummy: real.dummy(spec, d.real), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null };
 };
 function state() {
   const s = settings();
@@ -66,7 +68,7 @@ function state() {
     brand: d.brand, days: d.days.filter((x) => x.date >= today()).slice(0, 4),
     on: {
       winniee: hasWinniee(), draw: Boolean(borrow('playwright')), video: Boolean(ffmpeg()), music: Boolean(soundfont()),
-      instagram: ig.hasToken(), host: ig.hasHost(), publish: ig.canPublish(), telegram: phone.hasTelegram(),
+      instagram: ig.hasToken(), host: ig.hasHost(), publish: ig.canPublish(), telegram: phone.hasTelegram(), drive: drive.status(),
     },
     synced: d.at,
   };
@@ -108,6 +110,7 @@ async function make(id) {
     it.made = { ...made, at: new Date().toISOString() };
     delete it.error;
     keep();
+    if (s.drive) toDrive(it).catch((e) => console.error('[drive]', e.message));
     return it;
   } catch (e) {
     it.error = e.message;
@@ -117,6 +120,15 @@ async function make(id) {
     busy.delete(id);
     tell({ type: 'state' });
   }
+}
+
+/** Keeps an item's finished files in the owner's Google Drive, if it's connected. */
+async function toDrive(it) {
+  if (!drive.connected() || !it.made) return false;
+  const dir = render.dirOf(it), files = [...it.made.files, 'caption.txt'].map((f) => path.join(dir, f)).filter((f) => fs.existsSync(f));
+  const done = await drive.keep({ id: it.id, date: it.date, time: it.time, kind: it.kind, name: format(it.format).name, style: design(it.doc?.style?.look ?? it.look)?.name ?? null, stamp: it.made.stamp }, files);
+  if (done) tell({ type: 'state' });
+  return done;
 }
 
 /** Pictures are made for today and the next six days only: ideas stay cheap to change until then. */
@@ -217,7 +229,7 @@ async function takeShot(o) {
 }
 const adDocs = () => load('ad-docs', {});
 const ctxNow = () => ({ orders: settings().orders, website: settings().website || d.brand.website, prices, d, docs: adDocs() });
-const EDITABLE = ['date', 'time', 'kind', 'format', 'params', 'texts', 'caption', 'status', 'music', 'v'];
+const EDITABLE = ['date', 'time', 'kind', 'format', 'params', 'texts', 'caption', 'status', 'music', 'v', 'look', 'tone', 'lookSeed'];
 /** The brand's fonts and colours for everything made. */
 function cleanLook(x) {
   const font = (v) => (typeof v === 'string' ? v.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 60) || undefined : undefined);
@@ -246,6 +258,7 @@ const API = {
     const allowed = Object.fromEntries(Object.entries(b).filter(([k]) => k in DEFAULTS));
     if (allowed.mode === 'auto' && !ig.canPublish()) throw new Error('Connect Instagram first');
     if (allowed.look) allowed.look = cleanLook(allowed.look);
+    if (allowed.designs) allowed.designs = { on: allowed.designs.on !== false, skip: (allowed.designs.skip ?? []).filter((x) => STYLE_IDS.includes(x)), tone: allowed.designs.tone === 'brand' ? 'brand' : 'own' };
     save('settings', { ...old, ...allowed });
     if (allowed.look) d.look = allowed.look;
     tell({ type: 'state' });
@@ -274,9 +287,31 @@ const API = {
     tell({ type: 'state' });
     return { removed: before - items.length };
   },
+  // Suggestions, drawn by the app; nothing is kept until one is taken.
+  'POST ideas': (b) => ideas({ n: Math.min(24, Number(b.n) || 8), kind: ['post', 'reel', 'story'].includes(b.kind) ? b.kind : null, formatId: format(b.format)?.id ?? null, look: b.look === 'brand' ? 'brand' : design(b.look)?.id ?? null, tone: b.tone === 'brand' ? 'brand' : b.tone === 'own' ? 'own' : null, slug: d.piece(b.slug)?.slug ?? null, date: /^\d{4}-\d\d-\d\d$/.test(b.date ?? '') ? b.date : today(), seed: Number(b.seed) || 0, existing: items, d, settings: settings() }),
+  'POST restyle': (b) => {
+    const n = restyle({ items, mode: b.mode === 'mix' || design(b.mode) ? b.mode : 'brand', from: today(), d, settings: settings() });
+    keep();
+    tell({ type: 'state' });
+    return { changed: n };
+  },
   'POST new': async (b) => {
-    const date = b.date ?? today();
+    let date = b.date ?? today();
     const s = settings();
+    // A suggestion that was taken. next: on the first day from there without one of its kind.
+    if (b.idea) {
+      const x = b.idea, f = format(x.format);
+      if (!f?.kinds.includes(x.kind)) throw new Error('That format can’t be that kind of post');
+      if (b.next) while (items.some((q) => q.date === date && q.kind === x.kind && q.status !== 'skipped')) date = addDays(date, 1);
+      let n = 1;
+      while (items.some((q) => q.id === `${date}-${x.kind}-${n}`)) n++;
+      const it = create({ id: `${date}-${x.kind}-${n}`, date, time: b.time ?? s.times[x.kind], kind: x.kind, formatId: f.id, d, settings: s, params: x.params && typeof x.params === 'object' ? x.params : {}, pick: { date, day: d.days.find((q) => q.date >= date) } });
+      Object.assign(it, { v: Number(x.v) || 0, texts: {}, look: design(x.look)?.id, tone: x.tone === 'brand' ? 'brand' : undefined, lookSeed: Number(x.lookSeed) || undefined, seedId: String(x.id ?? '').slice(0, 40) });
+      items.push(it);
+      keep();
+      tell({ type: 'state' });
+      return view(it, s);
+    }
     const id = (kind) => { let n = 1; while (items.some((x) => x.id === `${date}-${kind}-${n}`)) n++; return `${date}-${kind}-${n}`; };
     // From one of the owner's designs: its pieces are put in, in order.
     if (b.design) {
@@ -316,6 +351,7 @@ const API = {
     const f = format(b.format);
     if (!f?.kinds.includes(b.kind)) throw new Error('That format can’t be that kind of post');
     const it = create({ id: id(b.kind), date, time: b.time ?? s.times[b.kind], kind: b.kind, formatId: b.format, d, settings: s, params: b.params ?? {}, pick: { date, day: d.days.find((x) => x.date >= date) } });
+    if (design(b.look)) { it.look = b.look; if (b.tone === 'brand') it.tone = 'brand'; }
     items.push(it);
     keep();
     tell({ type: 'state' });
@@ -451,6 +487,15 @@ const API = {
     });
     return { file: zip(files), name: `winniee-${list[0]?.date ?? today()}.zip` };
   },
+  // Google Drive: where the owner allows it, and everything made so far.
+  'POST drive-connect': () => ({ url: drive.signIn() }),
+  'POST drive-off': () => { drive.disconnect(); tell({ type: 'state' }); return {}; },
+  'POST drive-all': async () => {
+    if (!drive.connected()) throw new Error('Google Drive isn’t connected');
+    let n = 0;
+    for (const it of items.filter((x) => x.made && render.isMade(x, d, settings()))) if (await toDrive(it)) { n++; tell({ type: 'drive', n }); }
+    return { kept: n };
+  },
   'GET account': async () => (await ig.account().catch((e) => ({ error: e.message }))) ?? {},
 };
 
@@ -539,6 +584,13 @@ const server = http.createServer(async (req, res) => {
     listeners.add(res);
     req.on('close', () => listeners.delete(res));
     return;
+  }
+  // Google, saying yes or no.
+  if (url.pathname === '/google') {
+    const said = await drive.finish(Object.fromEntries(url.searchParams)).then(() => 'Connected. You can close this.', (e) => e.message);
+    tell({ type: 'state' });
+    const esc = String(said).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+    return void res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<meta charset="utf-8"><title>Charcha</title><body style="font:20px system-ui;padding:60px;background:#f4f0e6;color:#302d28">${esc}<p><a href="http://localhost:${PORT}/#setup">Charcha</a>`);
   }
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
   if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
