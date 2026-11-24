@@ -4,8 +4,8 @@ import { PALETTE, TOKENS, say } from '/shared/doc.js';
 import { POSES } from '/shared/poses.js';
 import { FORMATS, build, create, format, picksUnder } from '/shared/formats.js';
 import { check, stops } from '/shared/rules.js';
-import { ink, lookOf } from '/engine/layers.js';
-import { app, btn, call, copy, h, icon, post, seg, three, toast, tryIt } from './core.js';
+import { ink, isBare, lookOf, pictureOf } from '/engine/layers.js';
+import { app, btn, call, copy, cutOut, h, icon, post, seg, three, toast, tryIt } from './core.js';
 import { check as tick, chips, choose, closePop, colours, cover1, fonts, library, num, part, pieceGrid, pop, shootFor, tools, two } from './controls.js';
 
 const KIND = { post: 'Post', reel: 'Reel', story: 'Story' };
@@ -96,7 +96,7 @@ function piecePart(E, api, l, set) {
   const slug = E.doc.slots[l.slot], p = app.d.piece(slug), real = app.d.real?.[slug] ?? [], look = lookOf(l, slug, app.d, three() ?? { has: () => true });
   const strip = h('div', { class: 'looks' });
   const tile = (key, src, label, on, active) => h('button', { class: active ? 'on' : '', title: label, onclick: on }, src ? h('img', { src, alt: '', loading: 'lazy' }) : icon(key), h('span', {}, label));
-  const go = (o) => set({ src: undefined, pose: l.pose, ...o });
+  const go = (o) => set({ src: undefined, pose: l.pose, ground: undefined, ...o });
   strip.append(...[
     tile('turn', null, '3D', () => go({ look: '3d', move: POSES[l.move] ? l.move : 'sweep' }), l.look === '3d'),
     tile(null, cover1(slug), 'Cut-out', () => go({ look: 'cut', move: MOVE2[l.move] ? l.move : 'drift' }), l.look === 'cut'),
@@ -108,16 +108,44 @@ function piecePart(E, api, l, set) {
   // The studio's own photos of this piece.
   call('GET', 'shots').then((shots) => strip.append(
     ...shots.filter((n) => n.startsWith(`${slug}-`)).slice(0, 12).map((n) => tile(null, `/shots/${n}`, 'Studio', () => go({ look: 'file', src: `/shots/${n}`, move: 'zoom' }), l.src === `/shots/${n}`)),
-    tile('studio', null, 'Shoot', () => shootFor(slug, (m) => go({ look: 'file', src: m.src, move: 'zoom' }))),
-    tile('photo', null, 'Any picture', (e) => library(e.currentTarget, { slug, value: l.src, on: (m) => go({ look: 'file', src: m.src, move: m.clip ? 'still' : 'zoom' }) }), l.look === 'file' && !l.src?.startsWith('/shots/'))));
-  const solid = look === '3d';
-  return [slotPick(E, api, l, set), part('Look', strip),
-    solid ? posePart(E, api, l, set) : look === 'cut' ? part('Move', chips(Object.entries(MOVE2), l.move ?? 'drift', (v) => set({ move: v })), num('Zoom', l.zoom ?? 1, { min: 0.3, max: 3, step: 0.02, def: 1 }, (v, done) => set({ zoom: v === 1 ? undefined : v }, done, { quiet: true })), tick('Flip', Boolean(l.flip), (v) => set({ flip: v || undefined })), ...tune(l, set))
-      : picturePart(E, api, l, set)];
+    tile('studio', null, 'Shoot', () => shootFor(slug, (m) => go({ look: 'file', src: m.src, move: 'zoom', ground: m.keep ? 'keep' : undefined }))),
+    tile('photo', null, 'Any picture', (e) => library(e.currentTarget, { slug, value: l.src, on: (m) => go({ look: 'file', src: m.src, move: m.clip ? 'still' : 'zoom', ground: m.keep ? 'keep' : undefined }) }), l.look === 'file' && !l.src?.startsWith('/shots/'))));
+  const solid = look === '3d', src = pictureOf(l, slug, app.d, look);
+  return [slotPick(E, api, l, set), part('Look', strip, look === 'cut' || solid || !src ? null : ground(E, api, l, set, src)),
+    solid ? posePart(E, api, l, set) : look === 'cut' ? part('Move', chips(Object.entries(MOVE2), l.move ?? 'drift', (v) => set({ move: v })), num('Zoom', l.zoom ?? 1, { min: 0.3, max: 3, step: 0.02, def: 1 }, (v, done) => set({ zoom: v === 1 ? undefined : v }, done, { quiet: true })), tick('Flip', Boolean(l.flip), (v) => set({ flip: v || undefined })), ...bareTune(l, set, real.find((m) => m.cut)?.cut), ...tune(l, set))
+      : look === 'her' ? picturePart(E, api, l, set) : picturePart(E, api, l, set, src)];
 }
+const WHY = { empty: 'Nothing to cut out', failed: 'Couldn’t cut it out', busy: 'No plain ground', coloured: 'No plain ground', dark: 'Too dark', pale: 'Too pale' };
+/** What is behind a picture's product: nothing, unless it's wanted. */
+function ground(E, api, l, set, src) {
+  const c = app.d.cuts?.[src], bare = isBare(l, src, app.d);
+  if (c?.why === 'not' || c?.why === 'missing') return null;
+  const row = (...x) => h('div', { class: 'f' }, h('span', {}, 'Background'), h('div', { class: 'row tight' }, ...x));
+  const pick = (v) => seg([['cut', 'Off'], ['keep', 'On']], v, async (to) => {
+    if (to === 'keep') return set({ ground: 'keep' });
+    if (!app.d.cuts?.[src]) set({ ground: undefined });
+    const i = app.d.cuts?.[src] ?? (await tryIt(() => cutOut(src)));
+    if (!i) return;
+    (app.d.cuts ??= {})[src] = i;
+    if (i.why) { toast(WHY[i.why] ?? WHY.failed, true); return api.paintSide(); }
+    set({ ground: i.sure ? undefined : 'cut' });
+  });
+  if (l.ground === 'keep') return row(pick('keep'));
+  if (bare === null) return row(h('span', { class: 'soft' }, 'Cutting out…'));
+  if (c.why) return row(h('span', { class: 'soft' }, WHY[c.why] ?? WHY.failed), btn('', 'sync', async (e) => { delete app.d.cuts[src]; const i = await tryIt(() => cutOut(src), e.currentTarget); if (i) app.d.cuts[src] = i; api.paintSide(); api.redraw(); }, '', { name: 'Try again' }));
+  return row(pick(bare ? 'cut' : 'keep'), h('a', { class: 'btn ic', href: `${c.png}&save=${src.split('/').pop().replace(/\.\w+$/, '')}.png`, title: 'Save as PNG', 'aria-label': 'Save as PNG' }, icon('down')));
+}
+/** For a product with nothing behind it: its shadow, and how clear its clear parts are. */
+const bareTune = (l, set, c) => [
+  num('Shadow', l.shadow ?? 0.24, { min: 0, max: 0.48, step: 0.02, def: 0.24 }, (v, done) => set({ shadow: v === 0.24 ? undefined : v }, done, { quiet: true })),
+  c?.kind === 'photo' && c.sheet === 'white' ? num('Clear', l.glass ?? 0, { min: 0, max: 1, step: 0.05, def: 0 }, (v, done) => set({ glass: v || undefined }, done, { quiet: true })) : null,
+].filter(Boolean);
 const tune = (l, set) => [num('Brightness', l.bright ?? 1, { min: 0.4, max: 1.8, step: 0.02, def: 1 }, (v, done) => set({ bright: v === 1 ? undefined : v }, done, { quiet: true })), num('Colour', l.sat ?? 1, { min: 0, max: 2, step: 0.02, def: 1 }, (v, done) => set({ sat: v === 1 ? undefined : v }, done, { quiet: true }))];
 /** A flat picture: how it fills its box and how it moves. */
-function picturePart(E, api, l, set) {
+function picturePart(E, api, l, set, src = null) {
+  if (src && isBare(l, src, app.d)) return part('Picture',
+    num('Zoom', l.zoom ?? 1, { min: 0.3, max: 4, step: 0.02, def: 1 }, (v, done) => set({ zoom: v === 1 ? undefined : v }, done, { quiet: true })), tick('Flip', Boolean(l.flip), (v) => set({ flip: v || undefined })),
+    ...bareTune(l, set, app.d.cuts?.[src]), ...tune(l, set), chips(Object.entries(MOVE2), l.move ?? 'zoom', (v) => set({ move: v })));
   return part('Picture',
     h('div', { class: 'row tight' }, seg([['cover', 'Fill'], ['contain', 'Whole']], l.fit === 'contain' ? 'contain' : 'cover', (v) => set({ fit: v === 'contain' ? v : undefined })), tick('Flip', Boolean(l.flip), (v) => set({ flip: v || undefined }))),
     num('Zoom', l.zoom ?? 1, { min: 0.5, max: 4, step: 0.02, def: 1 }, (v, done) => set({ zoom: v === 1 ? undefined : v }, done, { quiet: true })),
@@ -148,7 +176,7 @@ function posePart(E, api, l, set) {
     l.type === 'piece' && l.auto ? tick('Real clips first', true, () => set({ auto: undefined })) : null);
 }
 function photoPart(E, api, l, set) {
-  return [part('', h('div', { class: 'row tight' }, btn(l.src ? 'Change' : 'Choose', 'photo', (e) => library(e.currentTarget, { slug: E.doc.slots[0], value: l.src, on: (m) => set({ src: m.src }) }), 'go'))), picturePart(E, api, l, set)];
+  return [part('', h('div', { class: 'row tight' }, btn(l.src ? 'Change' : 'Choose', 'photo', (e) => library(e.currentTarget, { slug: E.doc.slots[0], value: l.src, on: (m) => set({ src: m.src, ground: m.keep ? 'keep' : undefined }) }), 'go')), l.src && pictureOf(l) ? ground(E, api, l, set, l.src) : null), picturePart(E, api, l, set, pictureOf(l))];
 }
 function shapePart(E, api, l, set) {
   return part('Shape', h('div', { class: 'row tight' }, seg([['rect', 'Box'], ['ellipse', 'Round'], ['line', 'Line']], l.shape, (v) => set({ shape: v }))),

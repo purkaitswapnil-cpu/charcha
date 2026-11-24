@@ -42,6 +42,7 @@ Every post, story, reel and ad is made of layers. Click **Edit** (or the picture
 | Change words | Double-click them. **Name · price** adds words that follow the piece |
 | Font, colour, size | In the panel. **Post → Style** changes the whole post; **Use for everything** or **Setup → Brand** changes the brand. Add your own font files |
 | Background | **Picture**: colour, blend, photo or cloth |
+| A product's own background | Off by itself, on every product picture: studio shots, close-ups, your photos. **Look → Background** turns it back on; ↓ saves the cut-out as a PNG. **Shadow** and, for clear resin shot on white, **Clear** |
 | Add | Text, piece, photo, shape, together, gift box, card, list, chat, arrow on the left; or drop or paste a picture |
 | Arrange | Drag, resize, tilt, align, reorder, hide, lock. Arrow keys nudge. Ctrl+Z, Ctrl+C, Ctrl+V (also between posts), Ctrl+D |
 | Pictures in the post | The strip: drag to reorder, copy, delete, **+** for a new one |
@@ -54,7 +55,7 @@ The first change makes the post its own. **Start over** goes back to the idea.
 
 The pieces on the site now are placeholders, so reels use their 3D models. When you have the real ones, open **Pieces** and drop photos (JPG, PNG, WebP) or clips (MP4, MOV) on each. Posts, stories, reels and ads switch to them; made files are made again.
 
-**How to shoot:** lay the piece on a plain white or cream sheet near a window, phone straight above, whole piece in the frame with some sheet all round. Charcha takes the piece off the sheet with its own pixels and shadow (a ✓ on the photo), puts the colours right, and sets it on your brand's grounds, in moving shots, or on silk and linen in **Studio**. Nothing is redrawn. A photo on cloth, on the model or on a busy table is used whole (a !), and so is a white piece on white paper. Add one or two of those and a short clip as well: reels cut between them. New products appear once they're on the site (**Setup → Sync**), with their shop photo until you add your own.
+**How to shoot:** any plain-ish ground works (white sheet, cloth, wood), phone above, whole piece in the frame with some room round it. Charcha cuts the piece out by itself (a ✓ on the photo) and lays it on any ground: light, dark, a photo or silk, in moving shots too. On a plain sheet its real shadow comes along; otherwise it gets a soft one. Nothing is redrawn. A photo where the piece is worn or is part of a scene is used whole (a !). Add one or two of those and a short clip as well: reels cut between them. New products appear once they're on the site (**Setup → Sync**), with their shop photo until you add your own.
 
 **Post now**, Autopilot and timed Telegram sends refuse anything with a placeholder, and anything with the model, who was photographed wearing placeholders.
 
@@ -76,6 +77,8 @@ The laptop must be on and Charcha open at posting time. Anything more than three
 ## How it works
 
 It reads your shop from `../taarini` and never changes it: pieces, gift picks, hook bank, campaigns, 3D models, music composer. A post is a document of layers (`web/shared/doc.js`); formats only make the first one. One drawing engine (`web/engine/layers.js`) makes the preview and the final file, so what you approve is what you get. 3D (`stage3d.js`) is drawn over whatever is behind it, and its camera moves (`web/shared/poses.js`) are fitted to any piece. Plans are in `data/`, files in `out/`.
+
+**Cut-outs** (`lib/nobg.mjs`): a 3D piece is shot again with nothing behind it, over white and over black, so clear resin stays clear and tinted resin keeps its colour on any ground. Any other photo goes through BiRefNet lite (MIT, `data/models/`, from huggingface.co/onnx-community/BiRefNet_lite-ONNX, `model_fp16.onnx`), run on the laptop's own graphics chip with `onnxruntime-node` (`npm i onnxruntime-node --no-save --ignore-scripts`). `lib/slim.mjs` rewrites the model once so it fits a laptop (2.6 GB, about 10 s a photo), and `lib/cutout.mjs` sets the edge from the photo's own pixels, opens chain links, takes the old background's colour out of the rim and keeps a real shadow. Without the model, only pieces on a plain sheet are cut out. Cut-outs are kept in `data/nobg/`.
 
 `npm test` runs the checks. `docs/findings.md` says how Scalio works, which GitHub projects matter, and what was left out.
 

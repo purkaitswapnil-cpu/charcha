@@ -5,7 +5,7 @@ import { FORMATS, PILLARS, SIZES, create, build } from '/shared/formats.js';
 import { PALETTE, compile } from '/shared/doc.js';
 import { family, ink } from '/engine/layers.js';
 import { LIMITS } from '/shared/rules.js';
-import { app, btn, call, copy, docOf, h, icon, post, save, seg, start as load, thumb, toast, toggle, tryIt } from './core.js';
+import { app, btn, call, copy, cutOut, docOf, h, icon, post, save, seg, start as load, thumb, toast, toggle, tryIt } from './core.js';
 import { cover1, fonts } from './controls.js';
 import { shelf, studioPanel } from './studio.js';
 import { KIND, openAd, openEditor, statusChip, toPhone, when } from './editor.js';
@@ -165,19 +165,26 @@ function studio() {
 
 /* ------------------------------ pieces ------------------------------ */
 
-const WHY = { busy: 'Not on a plain sheet: used whole', coloured: 'Coloured sheet: used whole', pale: 'Too pale for its sheet: used whole', dark: 'Too dark: used whole', empty: 'Nothing found: used whole' };
+const WHY = { scene: 'More than the piece: used whole', empty: 'Nothing to cut out: used whole', busy: 'No plain ground: used whole', coloured: 'No plain ground: used whole', pale: 'Too pale for its ground: used whole', dark: 'Too dark: used whole', failed: 'Couldn’t be cut out: used whole' };
 /** Each piece: its 3D stand-in, until real photos or clips are dropped on it. */
 function pieces() {
   const real = app.d.real ?? {};
   const reload = async () => { await start(); app.draw(); };
   const send = async (slug, files) => {
+    const todo = [];
     for (const f of files) {
       toast('Adding…');
       await tryIt(async () => {
         const r = await fetch(`/api/real?slug=${encodeURIComponent(slug)}&name=${encodeURIComponent(f.name)}`, { method: 'POST', body: f });
-        if (!r.ok) throw new Error((await r.json()).error);
+        const list = await r.json();
+        if (!r.ok) throw new Error(list.error);
+        todo.push(...(list[slug] ?? []).filter((m) => !m.clip && !m.cut && !m.why).map((m) => m.src));
       });
     }
+    await reload();
+    if (!todo.length) return;
+    toast('Cutting out…');
+    await Promise.all([...new Set(todo)].map((src) => cutOut(src).catch(() => null)));
     await reload();
   };
   const card = (p) => {
@@ -186,9 +193,9 @@ function pieces() {
     const el = h('article', { class: 'card pc',
       ondragover: (e) => { e.preventDefault(); el.classList.add('drop'); }, ondragleave: () => el.classList.remove('drop'),
       ondrop: (e) => { e.preventDefault(); el.classList.remove('drop'); send(p.slug, [...e.dataTransfer.files]); } },
-    h('img', { class: 'pic', src: list[0] ? (list[0].clip ? list[0].poster : list[0].src) : photo.thumb(p.slug), alt: p.name, loading: 'lazy' }),
+    h('img', { class: 'pic', src: list[0] ? (list[0].clip ? list[0].poster : list[0].cut?.png ?? list[0].src) : photo.thumb(p.slug), alt: p.name, loading: 'lazy' }),
     h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: list.length ? 'chip ok' : 'chip' }, list.length ? `Real · ${list.length}` : 'Placeholder')),
-    list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : m.lift ? h('span', { class: 'k', title: 'Lifted off its sheet' }, icon('check')) : m.why ? h('span', { class: 'k no', title: WHY[m.why] }, '!') : null, h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
+    list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : m.cut ? h('span', { class: 'k', title: 'Background off' }, icon('check')) : m.why ? h('span', { class: 'k no', title: WHY[m.why] ?? WHY.failed }, '!') : h('span', { class: 'k', title: 'Cutting out…' }, '…'), h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
     btn('Add photos or clips', 'make', () => pick.click()), pick);
     return el;
   };

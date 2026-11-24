@@ -98,6 +98,73 @@ export function her(p) {
   return hers.get(p.slug);
 }
 
+const mattes = new Map();
+const made = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d')); return c; };
+/**
+ * A picture with nothing behind it, ready to be laid on any ground. c: what the server made (lib/nobg.mjs): a see-through
+ * photo and its shadow, or a 3D piece's three parts.
+ */
+export function matteOf(c) {
+  const key = c.p ?? c.b;
+  if (!mattes.has(key)) {
+    mattes.set(key, (async () => {
+      const [P, B, T, S] = await Promise.all([c.p, c.b, c.t, c.s].map((x) => (x ? image(x) : null)));
+      return { matte: true, src: c.src, P, B, T, S, W: c.w, H: c.h, box: c.box, top: c.top, sheet: c.sheet, glass: new Map() };
+    })().catch((e) => { mattes.delete(key); throw e; }));
+  }
+  return mattes.get(key);
+}
+/** A photo's clear parts let the ground through by k: what to multiply by. */
+function through(m, k) {
+  const n = Math.round(k * 20);
+  if (!m.glass.has(n)) {
+    const { W, H } = m;
+    m.glass.set(n, made(W, H, (g) => {
+      g.drawImage(m.P, 0, 0);
+      g.globalCompositeOperation = 'source-in';
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'destination-over';
+      g.fillStyle = '#fff';
+      g.fillRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over';
+      g.globalAlpha = n / 20;
+      g.drawImage(made(W, H, (q) => { q.fillStyle = '#fff'; q.fillRect(0, 0, W, H); q.drawImage(m.P, 0, 0); }), 0, 0);
+    }));
+  }
+  return m.glass.get(n);
+}
+/**
+ * Lays a cut-out in a box: the piece itself fills it, its shadow and whatever runs on (a chain) reach past it.
+ * shadow: how strong its shadow is, 1 as it fell; glass: how far a photo's clear parts let the ground through.
+ */
+export function lay(g, m, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = 'middle', shadow = 1, glass = 0, flip = false, filter = '', shift = [0, 0] } = {}) {
+  const [bx0, by0, bx1, by1] = m.box, bw = (bx1 - bx0) * m.W, bh = (by1 - by0) * m.H, s = Math.min(w / bw, h / bh) * scale;
+  const dh = bh * s, cx = x + w / 2 + shift[0] * w, cy = (align === 'bottom' ? y + h - dh / 2 : align === 'top' ? y + dh / 2 : y + h / 2) + shift[1] * h;
+  const at = [-((bx0 + bx1) / 2) * m.W * s, -((by0 + by1) / 2) * m.H * s, m.W * s, m.H * s];
+  g.save();
+  g.globalAlpha *= alpha;
+  const full = g.globalAlpha;
+  g.translate(cx, cy);
+  g.rotate(rot);
+  if (flip) g.scale(-1, 1);
+  g.imageSmoothingQuality = 'high';
+  g.filter = 'none';
+  const put = (img, op, a = full, f = 'none') => { g.globalCompositeOperation = op; g.globalAlpha = a; g.filter = f || 'none'; g.drawImage(img, ...at); };
+  if (m.S) for (let k = Math.min(2, shadow); k > 0.01; k -= 1) put(m.S, 'multiply', full * Math.min(1, k));
+  if (m.P && glass > 0.02) {
+    put(through(m, glass), 'multiply');
+    m.lit ??= made(m.W, m.H, (q) => { q.fillStyle = '#000'; q.fillRect(0, 0, m.W, m.H); q.drawImage(m.P, 0, 0); });
+    put(m.lit, 'lighter', full * (1 - glass), filter);
+  } else if (m.P) put(m.P, 'source-over', full, filter);
+  else {
+    put(m.T, 'multiply');
+    put(m.B, 'lighter', full, filter);
+  }
+  g.restore();
+  return { x: cx - (bw * s) / 2, y: cy - dh / 2, w: bw * s, h: dh };
+}
+
 const clips = new Map();
 /** A real clip, ready to be drawn. */
 export function clip(src) {
@@ -112,51 +179,6 @@ export function clip(src) {
     }));
   }
   return clips.get(src);
-}
-/** A real piece off its sheet, cropped to it: set onto any light ground like the rest. */
-export async function liftCut({ src, box }) {
-  if (!cuts.has(src)) {
-    cuts.set(src, (async () => {
-      const img = await image(src);
-      const pad = 0.05, top = box[1] < 0.045;
-      const x0 = Math.max(0, box[0] - pad), y0 = top ? 0 : Math.max(0, box[1] - pad), x1 = Math.min(1, box[2] + pad), y1 = Math.min(1, box[3] + pad * 1.4);
-      const W = Math.round((x1 - x0) * img.naturalWidth), H = Math.round((y1 - y0) * img.naturalHeight);
-      const c = document.createElement('canvas');
-      c.width = W;
-      c.height = H;
-      const g = c.getContext('2d');
-      g.drawImage(img, x0 * img.naturalWidth, y0 * img.naturalHeight, W, H, 0, 0, W, H);
-      // Its shadow fades out before the crop's edge, and a chain fades up.
-      const fade = (x, y, w, h, a, b) => { const gr = g.createLinearGradient(...a, ...b); gr.addColorStop(0, '#fff'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x, y, w, h); };
-      const e = Math.round(Math.min(W, H) * 0.06), t = top ? Math.round(H * 0.18) : e;
-      fade(0, 0, e, H, [0, 0], [e, 0]);
-      fade(W - e, 0, e, H, [W, 0], [W - e, 0]);
-      fade(0, 0, W, t, [0, 0], [0, t]);
-      fade(0, H - e, W, e, [0, H], [0, H - e]);
-      return { c, W, H, top };
-    })());
-  }
-  return cuts.get(src);
-}
-const laid = new Map();
-/** The whole lifted photo on a plain ground, as if it had been shot there. */
-export async function onGround({ src }, color) {
-  const key = `${src}|${color}`;
-  if (!laid.has(key)) {
-    laid.set(key, (async () => {
-      const img = await image(src);
-      const c = document.createElement('canvas');
-      c.width = img.naturalWidth;
-      c.height = img.naturalHeight;
-      const g = c.getContext('2d');
-      g.fillStyle = color;
-      g.fillRect(0, 0, c.width, c.height);
-      g.globalCompositeOperation = 'multiply';
-      g.drawImage(img, 0, 0);
-      return c;
-    })());
-  }
-  return laid.get(key);
 }
 /** A real photo in place of a cut-out: drawn as a photo, not set onto the ground. */
 export async function realCut(src) {
@@ -228,8 +250,10 @@ export function spread(g, img, w, h, { zoom = 1, cy = 0.5, focusY = 0.5 } = {}) 
   g.restore();
 }
 
-/** Sets a piece inside a box on a light ground. */
-export function place(g, piece, x, y, w, h, { alpha = 1, scale = 1, rot = 0, align = 'middle' } = {}) {
+/** Sets a piece inside a box. */
+export function place(g, piece, x, y, w, h, o = {}) {
+  if (piece.matte) return lay(g, piece, x, y, w, h, o);
+  const { alpha = 1, scale = 1, rot = 0, align = 'middle' } = o;
   const s = Math.min(w / piece.W, h / piece.H) * scale;
   const dw = piece.W * s, dh = piece.H * s;
   const cy = align === 'bottom' ? y + h - dh / 2 : align === 'top' ? y + dh / 2 : y + h / 2;

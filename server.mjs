@@ -17,6 +17,10 @@ import { reply } from './lib/replies.mjs';
 import { zip } from './lib/zip.mjs';
 import * as real from './lib/real.mjs';
 import * as media from './lib/media.mjs';
+import * as nobg from './lib/nobg.mjs';
+import * as engine from './lib/mask.mjs';
+import { pictures } from './web/engine/layers.js';
+import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
 import { index, knownPrices } from './web/shared/data.js';
 import { addDays, daysBetween, minutesNow, toMinutes, today } from './web/shared/dates.js';
@@ -68,6 +72,23 @@ function state() {
   };
 }
 
+/* ------------------------------ cut-outs ------------------------------ */
+
+/** A picture's cut-out, made if it isn't yet. */
+async function cutNow(src) {
+  const had = Boolean(nobg.look(src, d));
+  const c = await nobg.cut(src, d, render);
+  if (!had && src.startsWith('/real/')) { d.real = real.list(); tell({ type: 'state' }); }
+  return c;
+}
+/** Everything a document shows without its background, before it's drawn. */
+const ensure = (doc) => Promise.all(pictures(doc, d).map(cutNow));
+const cutsNow = () => nobg.all(nobg.made(), d);
+/** The shop's own pictures of the pieces, one by one, while nothing else is going on. */
+async function readyCuts() {
+  for (const p of d.live) if (!d.real?.[p.slug]?.length) await cutNow(photo.product(p.slug));
+}
+
 /* ------------------------------ making ------------------------------ */
 
 async function make(id) {
@@ -79,6 +100,7 @@ async function make(id) {
   tell({ type: 'making', id, p: 0 });
   try {
     let last = 0;
+    await ensure(build(it, d, s).doc);
     const made = await render.make(it, d, s, (p) => {
       busy.set(id, p);
       if (p - last > 0.03 || p === 1) { last = p; tell({ type: 'making', id, p }); }
@@ -169,16 +191,28 @@ const listShots = () => (fs.existsSync(shotsDir) ? fs.readdirSync(shotsDir).filt
 function shootOf(b) {
   const [w, h] = { feed: [1080, 1350], square: [1080, 1080], tall: [1080, 1920] }[b.shape] ?? [1080, 1350];
   const num = (x, lo, hi, def) => Math.min(hi, Math.max(lo, Number.isFinite(Number(x)) ? Number(x) : def));
-  return { slug: b.slug, shape: ['feed', 'square', 'tall'].includes(b.shape) ? b.shape : 'feed', backdrop: render.CLOTHS.includes(b.backdrop) ? b.backdrop : 'ivory', elevation: num(b.elevation, 12, 88, 60), azimuth: num(b.azimuth, -80, 80, 0), light: num(b.light, -180, 180, -35), zoom: num(b.zoom, 0.3, 1.2, 0.74), close: Boolean(b.close), w, h, ss: 1.5, draft: false };
+  return { slug: b.slug, shape: ['feed', 'square', 'tall'].includes(b.shape) ? b.shape : 'feed', backdrop: b.backdrop === 'none' || render.CLOTHS.includes(b.backdrop) ? b.backdrop : 'ivory', elevation: num(b.elevation, 12, 88, 60), azimuth: num(b.azimuth, -80, 80, 0), light: num(b.light, -180, 180, -35), zoom: num(b.zoom, 0.3, 1.2, 0.74), close: Boolean(b.close), w, h, ss: 1.5, draft: false };
+}
+/** A piece with nothing behind it, as one see-through PNG. */
+async function clearShot(o) {
+  const m = await render.photoMatte({ slug: o.slug, w: o.w, h: o.h, elevation: o.elevation, azimuth: o.azimuth, light: o.light, zoom: o.zoom, close: o.close, px: o.px });
+  return { m, png: await nobg.flatten(borrow('sharp'), m) };
 }
 async function takeShot(o) {
-  const jpg = await render.photoShoot(o);
+  let jpg;
+  if (o.backdrop === 'none') {
+    // Kept on plain paper too, for the shelf; what is used is its cut-out.
+    const sharp = borrow('sharp'), { png } = await clearShot(o);
+    const inner = await sharp(png).resize({ width: Math.round(o.w * 0.86), height: Math.round(o.h * 0.86), fit: 'inside' }).toBuffer();
+    jpg = await sharp({ create: { width: o.w, height: o.h, channels: 3, background: '#f4f0e6' } }).composite([{ input: inner }]).jpeg({ quality: 93 }).toBuffer();
+  } else jpg = await render.photoShoot(o);
   fs.mkdirSync(shotsDir, { recursive: true });
   // A shot of a real piece says so in its name; the rest are of stand-ins.
-  const name = `${o.slug}-${Date.now().toString(36)}${d.real?.[o.slug]?.some((m) => m.lift) ? '-real' : ''}.jpg`;
+  const name = `${o.slug}-${Date.now().toString(36)}${o.backdrop === 'none' ? '-cut' : ''}${d.real?.[o.slug]?.some((m) => m.cut) ? '-real' : ''}.jpg`;
   fs.writeFileSync(path.join(shotsDir, name), jpg);
-  const { slug, w, h, ss, draft, ...how } = o;
+  const { slug, w, h, ss, draft, px, ...how } = o;
   fs.writeFileSync(path.join(shotsDir, name.replace(/\.jpg$/, '.json')), JSON.stringify(how));
+  await cutNow(`/shots/${name}`);
   return name;
 }
 const adDocs = () => load('ad-docs', {});
@@ -195,7 +229,12 @@ const hookFor = (t, from, to) => bankLine(d.hooks, t, from, to, (x) => !stops(ch
 
 const API = {
   'GET state': () => state(),
-  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real, fonts: d.fonts, look: d.look }),
+  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real, fonts: d.fonts, look: d.look, cuts: cutsNow() }),
+  // A picture with nothing behind it: made the first time it's wanted.
+  'GET cut': async (q) => {
+    if (!nobg.fileOf(q.src)) return { src: q.src, why: 'not' };
+    return cutNow(q.src);
+  },
   'POST sync': async () => {
     const r = await sync();
     if (r.data) { d = withReal(r.data); prices = knownPrices(d); }
@@ -346,15 +385,17 @@ const API = {
     const bad = list.flatMap((c) => c.ads.flatMap((a) => stops(ads.adProblems(a, ctxNow()))));
     if (bad.length) throw new Error(bad[0].say);
     const jobs = list.flatMap((c) => c.ads.flatMap((a, i) => ads.AD_SIZES.map(([n, size]) => ({ name: `${c.id}/${i + 1}-${a.key}-${n}.jpg`, spec: ads.adSpec(a, size, d, adDocs()) }))));
+    for (const j of jobs) await ensure(j.spec.doc);
     const pics = await render.pictures(jobs.map((j) => j.spec));
     return { file: zip([...jobs.map((j, i) => ({ name: j.name, data: pics[i] })), { name: 'ads.csv', data: Buffer.from(ads.csv(list), 'utf8') }]), name: `winniee-ads-${today()}.zip` };
   },
   'POST shoot': async (b) => {
     if (!d.piece(b.slug)) throw new Error('Which piece?');
     const o = shootOf(b);
+    if (b.draft && o.backdrop === 'none') return { image: `data:image/png;base64,${(await clearShot({ ...o, px: 620 })).png.toString('base64')}` };
     if (b.draft) return { image: `data:image/jpeg;base64,${(await render.photoShoot({ ...o, w: o.w / 2, h: o.h / 2, ss: 1, draft: true })).toString('base64')}` };
     const name = await takeShot(o);
-    return { name, shots: listShots() };
+    return { name, shots: listShots(), cut: nobg.look(`/shots/${name}`, d) };
   },
   // The same photo of another piece: its angle, its light and its cloth.
   'POST shoot-like': async (b) => {
@@ -379,6 +420,7 @@ const API = {
   'POST media-delete': (b) => {
     if (items.some((it) => it.doc && docFiles(it.doc).includes(b.src)) || designs().some((g) => docFiles(g.doc).includes(b.src))) throw new Error('It’s used in a post');
     media.remove(b.src);
+    nobg.remove(b.src);
     return media.list();
   },
   'POST font-delete': (b) => { media.removeFont(b.family); d.fonts = media.fonts(); tell({ type: 'state' }); return d.fonts; },
@@ -394,6 +436,7 @@ const API = {
     const f = path.basename(b.name);
     if (items.some((it) => it.doc && docFiles(it.doc).includes(`/shots/${f}`))) throw new Error('It’s used in a post');
     for (const x of [f, f.replace(/\.jpg$/, '.json')]) fs.rmSync(path.join(shotsDir, x), { force: true });
+    nobg.remove(`/shots/${f}`);
     return listShots();
   },
   'POST zip': async (b) => {
@@ -416,7 +459,7 @@ const API = {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/', WEB],
 ];
 async function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);
@@ -458,14 +501,20 @@ async function takeFile(url, req, res) {
     }
     out.end();
     await once(out, 'close');
-    if (what === 'media') return say(200, await media.add(tmp, name));
+    if (what === 'media') {
+      const m = await media.add(tmp, name);
+      // Its cut-out starts at once; the picture can be used meanwhile.
+      if (!m.clip) cutNow(m.src);
+      return say(200, m);
+    }
     if (what === 'font') {
       const family = media.addFont(tmp, name);
       d.fonts = media.fonts();
       tell({ type: 'state' });
       return say(200, { family, fonts: d.fonts });
     }
-    await real.add(slug, tmp, name);
+    const src = await real.add(slug, tmp, name);
+    if (!/\.mp4$/.test(src)) cutNow(src);
     d.real = real.list();
     tell({ type: 'state' });
     say(200, d.real);
@@ -496,8 +545,9 @@ const server = http.createServer(async (req, res) => {
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();
   try {
-    let body = {};
+    let body = Object.fromEntries(url.searchParams);
     if (req.method === 'POST') {
+      body = {};
       const parts = [];
       let n = 0;
       for await (const c of req) {
@@ -532,5 +582,6 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Charcha: http://localhost:${PORT}${first.error ? `  (Winniee data from ${d.at.slice(0, 10)}: ${first.error})` : ''}`);
   openBrowser();
 });
+setTimeout(() => readyCuts().catch((e) => console.error('[cut-outs]', e.message)), 4000).unref();
 const timer = setInterval(() => tick().catch((e) => console.error('[tick]', e.message)), 60000);
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { clearInterval(timer); phone.closeHandoff(); await render.closeBrowser(); process.exit(0); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { clearInterval(timer); phone.closeHandoff(); engine.close(); await render.closeBrowser(); process.exit(0); });

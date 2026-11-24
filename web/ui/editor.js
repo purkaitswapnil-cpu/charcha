@@ -3,7 +3,7 @@ import { dayMonth, weekdayName } from '/shared/dates.js';
 import { LAYOUTS, SAFE, TRANS, bankLine, bind, layoutScene, newId, removeLayer, say, shown, swap as swapSlot, swapParams, usesModel, words } from '/shared/doc.js';
 import { SIZES } from '/shared/formats.js';
 import { check, stops } from '/shared/rules.js';
-import { coverAt, drawScene, frame, ink, prepare, seek, timeline } from '/engine/layers.js';
+import { coverAt, cutting, drawScene, frame, ink, pictures, prepare, seek, timeline } from '/engine/layers.js';
 import { app, btn, docOf, drawInto, h, icon, load3d, post, save, solidSlugs, spec, three, thumb, toast, tryIt, upload, warm } from './core.js';
 import { closePop, cover1, pieceGrid, pop, popOpen } from './controls.js';
 import { panel } from './panels.js';
@@ -157,6 +157,7 @@ async function paint() {
       e.rects = drawScene(g, e.doc, s, { ...o, t: now(), dur: tl.shots[e.i].dur });
     } else e.rects = drawScene(g, e.doc, s, { ...o, still: true, t: 0, dur: 4 });
     overlay();
+    e.wait.hidden = !pictures({ ...e.doc, scenes: [s] }, app.d).some((x) => cutting.now.has(x));
   } catch (err) { console.error(err); } finally {
     drawing = false;
     if (again) { again = false; redraw(); }
@@ -812,14 +813,16 @@ async function open(it, { scene = 0, ad = null } = {}) {
   const { family } = await import('/engine/layers.js');
   E = {
     id: it.id, it, ad, doc: structuredClone(ad ? ad.doc : docOf(it)), edited: Boolean(it.doc), i: 0, sel: new Set(), tab: 'picture', t: null, playing: false, hist: [], fut: [], before: null, which: 'both', orbit: false, safe: false, zoom: 1, dirty: false, typing: null, guides: [], k: 0.4, rects: new Map(),
-    poseOf: (l) => poseFor(l, Number.isInteger(l.slot) && Boolean(app.d.real?.[E.doc.slots[l.slot]]?.some((m) => m.lift))),
+    poseOf: (l) => poseFor(l, Number.isInteger(l.slot) && Boolean(app.d.real?.[E.doc.slots[l.slot]]?.some((m) => m.cut))),
     css: (l) => `"${family(E.doc, app.d, l.font)}", ${l.font === 'body' ? '"Jost", sans-serif' : '"Cormorant", Georgia, serif'}`,
     family: (f) => family(E.doc, app.d, f),
   };
   E.i = Math.min(scene, E.doc.scenes.length - 1);
   E.canvas = h('canvas', { width: 540, height: 675 });
   E.over = h('div', { class: 'over' });
-  E.wrap = h('div', { class: 'wrap' }, E.canvas, E.over);
+  E.wait = h('div', { class: 'cutting', hidden: true }, 'Cutting out…');
+  E.wrap = h('div', { class: 'wrap' }, E.canvas, E.over, E.wait);
+  cutting.late = () => { if (E) { redraw(); paintStrip(true); if (E.tab === 'layer' && !document.activeElement?.matches?.('.side input, .side textarea')) paintSide(); } };
   E.stage = h('div', { class: 'stage2' }, E.wrap);
   E.top = h('div', { class: 'top2' });
   E.left = h('div', { class: 'left2' });

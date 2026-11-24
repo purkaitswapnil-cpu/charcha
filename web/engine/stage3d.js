@@ -20,7 +20,7 @@ function world() {
   scene.environment = envTex;
   scene.environmentIntensity = 0.9;
   // Only its shadow shows: the ground is whatever the piece is drawn over.
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#2a1f14', opacity: 0.24 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ color: '#2a1f14', opacity: 0.24, depthWrite: false }));
   floor.receiveShadow = true;
   const key = new THREE.DirectionalLight('#fff8f0', 2.1);
   key.castShadow = true;
@@ -48,35 +48,62 @@ const corners = (b) => [b.min.x, b.max.x].flatMap((x) => [b.min.y, b.max.y].flat
 
 const pieces = new Map(), flats = new Map();
 export const has = (slug) => flats.has(slug) || Boolean(PRODUCTS[slug]);
-/** A real piece lifted off its sheet, lying on the set: its own pixels and shadow, on our ground. */
-export function photo(slug, { src, el, box }) {
-  if (flats.get(slug)?.src === src) return;
-  const W = el.naturalWidth, H = el.naturalHeight, top = box[1] < 0.045;
-  const cv = document.createElement('canvas');
-  cv.width = W;
-  cv.height = H;
-  const q = cv.getContext('2d');
-  q.drawImage(el, 0, 0);
-  if (top) {
-    const gr = q.createLinearGradient(0, 0, 0, H * 0.16);
-    gr.addColorStop(0, '#fff');
-    gr.addColorStop(1, 'rgba(255,255,255,0)');
-    q.fillStyle = gr;
-    q.fillRect(0, 0, W, H * 0.16);
-  }
-  const tex = new THREE.CanvasTexture(cv);
+/** One layer of a cut-out photo lying flat: itself, or its shadow multiplied onto what is under it. */
+export function flatLayer(img, w, h, shadow) {
+  const tex = new THREE.Texture(img);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
+  tex.premultiplyAlpha = !shadow;
+  tex.needsUpdate = true;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, blending: shadow ? THREE.MultiplyBlending : THREE.NormalBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, toneMapped: false }));
+  mesh.renderOrder = shadow ? 1 : 2;
+  mesh.userData.noFrame = true;
+  return mesh;
+}
+/** A real piece cut out of its photo, lying on the set: its own pixels and shadow, on our ground. */
+export function photo(slug, m) {
+  if (flats.get(slug)?.src === m.src) return;
+  const { W, H, box, top, src } = m;
   const bw = (box[2] - box[0]) * W, bh = (box[3] - box[1]) * H, k = 8 / Math.max(bw, bh);
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(W * k, H * k).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: tex, blending: THREE.MultiplyBlending, premultipliedAlpha: true, transparent: true, depthWrite: false, toneMapped: false }));
-  mesh.position.set((0.5 - (box[0] + box[2]) / 2) * W * k, 0.02, (0.5 - (box[1] + box[3]) / 2) * H * k);
-  const holder = new THREE.Group();
-  holder.add(mesh);
+  const holder = new THREE.Group(), x = (0.5 - (box[0] + box[2]) / 2) * W * k, z = (0.5 - (box[1] + box[3]) / 2) * H * k;
+  for (const [img, shadow, y] of [[m.S, true, 0.015], [m.P, false, 0.02]]) {
+    if (!img) continue;
+    const mesh = flatLayer(img, W * k, H * k, shadow);
+    mesh.position.set(x, y, z);
+    holder.add(mesh);
+  }
   const b = corners(new THREE.Box3(new THREE.Vector3((-bw * k) / 2, 0, (-bh * k) / 2), new THREE.Vector3((bw * k) / 2, 0.05, (bh * k) / 2)));
   flats.set(slug, { src, pc: { holder, all: b, detail: b, size: 8, chain: top, flat: true } });
 }
-/** Takes lifted photos off again (a piece that lost its photos goes back to its model). */
+/** Takes real photos off again (a piece that lost its photos goes back to its model). */
 export const clear = () => flats.clear();
+/** Does light come through it in a colour of its own (amber, rose)? */
+const tinted = (root) => {
+  let yes = false;
+  root.traverse((m) => {
+    const t = m.material;
+    if (!m.isMesh || !t || !(t.transmission > 0.2)) return;
+    const c = (t.attenuationColor ?? t.color), hi = Math.max(c.r, c.g, c.b), lo = Math.min(c.r, c.g, c.b);
+    if (hi > 0 && (hi - lo) / hi > 0.12) yes = true;
+  });
+  return yes;
+};
+// What a jeweller does on a dark cloth: a light card under tinted resin, so it keeps its colour. Only the resin sees it.
+const CARD = { on: false, colour: new THREE.Color('#efe7d8') };
+function cardUnder(all, mid) {
+  const s = all.getSize(new THREE.Vector3()), c = all.getCenter(new THREE.Vector3()).sub(mid);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(s.x * 1.4 + 2, s.z * 1.4 + 2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: CARD.colour, toneMapped: false }));
+  m.position.set(c.x, 0.004, c.z);
+  m.userData.noFrame = true;
+  m.renderOrder = -1;
+  m.onBeforeRender = (renderer) => {
+    // Drawn into what is seen through the resin, never into the picture itself.
+    const inside = CARD.on && renderer.getRenderTarget() !== null;
+    m.material.colorWrite = inside;
+    m.material.depthWrite = inside;
+  };
+  return m;
+}
 /** A piece, centred on its own middle, with the corners of the whole and of its best part. */
 function model(slug) {
   if (flats.has(slug)) return flats.get(slug).pc;
@@ -90,6 +117,7 @@ function model(slug) {
     holder.add(p.root);
     const shift = (b) => corners(b.clone().translate(mid.clone().negate()));
     const size = all.getSize(new THREE.Vector3());
+    if (tinted(p.root)) holder.add(cardUnder(all, mid));
     pieces.set(slug, { holder, all: shift(all), detail: shift(detail), size: Math.max(size.x, size.z), chain: Boolean(p.focus && boxOf(p.root).min.z < all.min.z - 3) });
   }
   return pieces.get(slug);
@@ -157,7 +185,9 @@ function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, p
   const s = world();
   const W = g.canvas.width, H = g.canvas.height;
   const q = whole ? { x: 0, y: 0, w: W, h: H } : regionOf(g, r, bleed);
-  if (s.w < q.w || s.h < q.h) {
+  // A studio photo in between may have changed its size.
+  const el0 = s.renderer.domElement;
+  if (s.w < q.w || s.h < q.h || el0.width !== s.w || el0.height !== s.h) {
     s.w = Math.max(s.w, q.w, W);
     s.h = Math.max(s.h, q.h, H);
     s.renderer.setSize(s.w, s.h, false);
@@ -172,11 +202,16 @@ function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, p
     s.tex.generateMipmaps = false;
     s.tex.minFilter = THREE.LinearFilter;
   }
-  const u = s.under.getContext('2d');
+  const u = s.under.getContext('2d', { willReadFrequently: true });
   u.globalCompositeOperation = 'copy';
   u.drawImage(g.canvas, q.x, q.y, q.w, q.h, 0, 0, q.w, q.h);
   s.tex.needsUpdate = true;
   s.scene.background = s.tex;
+  // A dark ground under tinted resin: the card goes in.
+  const at = u.getImageData(Math.max(0, Math.round(r.x - q.x + r.w * 0.3)), Math.max(0, Math.round(r.y - q.y + r.h * 0.3)), Math.max(1, Math.round(r.w * 0.4)), Math.max(1, Math.round(r.h * 0.4))).data;
+  let lum = 0;
+  for (let i = 0; i < at.length; i += 16) lum += 0.2126 * at[i] + 0.7152 * at[i + 1] + 0.0722 * at[i + 2];
+  CARD.on = lum / (at.length / 16) / 255 < 0.5;
 
   const R = [((r.x - q.x) / q.w) * 2 - 1, ((r.x + r.w - q.x) / q.w) * 2 - 1, 1 - ((r.y + r.h - q.y) / q.h) * 2, 1 - ((r.y - q.y) / q.h) * 2];
   const full = (x) => { const o = pose(x); return { ...o, fov: 24, aspect: q.w / q.h, rect: grow(R, o.k) }; };
@@ -210,6 +245,7 @@ function draw(g, r, things, { key, pose, p, light, centre = [0, 0, 0], extent, p
   s.renderer.setScissor(0, 0, q.w, q.h);
   s.renderer.setScissorTest(true);
   s.renderer.render(s.scene, s.cam);
+  s.renderer.setScissorTest(false);
   g.save();
   g.globalAlpha *= alpha;
   g.drawImage(s.renderer.domElement, 0, s.h - q.h, q.w, q.h, q.x, q.y, q.w, q.h);
@@ -247,7 +283,9 @@ export function piece(g, r, { slug, move = 'sweep', pose = null, p, punch = 0, a
   const o = poseOf(move, pose);
   const at = (pair, x, def = 0) => (pair ? lerp(pair[0], pair[1], x) : def);
   const turn = o.ry ? Math.abs(o.ry[1] - o.ry[0]) : 0;
-  const it = (x) => ({ y: at(o.y, x), ry: rad(at(o.ry, x)), rz: o.rz ? rad(at(o.rz, x)) : o.swing ? Math.sin(lerp(-1.5, 1.7, x)) * rad(o.swing) : 0, rx: rad(o.rx ?? 0) });
+  // A photo lying flat only turns on the table: tipped, it would show it is flat.
+  const tip = pc.flat ? 0.15 : 1;
+  const it = (x) => ({ y: pc.flat ? 0 : at(o.y, x), ry: rad(at(o.ry, x)), rz: tip * (o.rz ? rad(at(o.rz, x)) : o.swing ? Math.sin(lerp(-1.5, 1.7, x)) * rad(o.swing) : 0), rx: tip * rad(o.rx ?? 0) });
   // Right round: framed on the circle it sweeps, so it doesn't breathe.
   const pts = turn > 100 ? ring(pc[o.part] ?? pc.all) : pc[o.part] ?? pc.all;
   const el = (x) => rad(pc.flat ? Math.max(62, at(o.el, x, 66)) : at(o.el, x, 66));

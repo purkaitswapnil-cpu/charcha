@@ -2,7 +2,7 @@
 import { index } from '/shared/data.js';
 import { build } from '/shared/formats.js';
 import { loadFonts } from '/engine/draw.js';
-import { FPS, addFonts, forget, prepare, still } from '/engine/layers.js';
+import { FPS, addFonts, cutting, forget, prepare, still } from '/engine/layers.js';
 import { PATHS } from './icons.js';
 
 export const app = { state: null, d: null, view: 'today', go: () => {}, refresh: () => {} };
@@ -51,6 +51,9 @@ export async function tryIt(fn, el) {
   }
 }
 export const post = (path, body) => call('POST', path, body ?? {});
+/** A picture's cut-out, made if it isn't yet. */
+export const cutOut = (src) => call('GET', `cut?src=${encodeURIComponent(src)}`);
+cutting.ask = cutOut;
 export function save({ blob, name }) {
   const a = h('a', { href: URL.createObjectURL(blob), download: name });
   a.click();

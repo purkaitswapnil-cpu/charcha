@@ -2,8 +2,8 @@
 import { call, btn, h, icon, post, seg, toast, tryIt } from './core.js';
 import { app } from './core.js';
 
-export const ST = { slug: null, backdrop: 'ivory', elevation: 58, azimuth: 0, light: -35, zoom: 0.76, close: false, shape: 'feed' };
-export const BACK = { ivory: '#f1ebe2', stone: '#e8dfd3', blush: '#ead6d0', roseSilk: '#e3c6c0', maroonSilk: '#6a2a38', handloomPlain: '#efe8dc', handloomIvory: '#d9cdb4', linenStone: '#e0d6c8' };
+export const ST = { slug: null, backdrop: 'none', elevation: 58, azimuth: 0, light: -35, zoom: 0.76, close: false, shape: 'feed' };
+export const BACK = { none: null, ivory: '#f1ebe2', stone: '#e8dfd3', blush: '#ead6d0', roseSilk: '#e3c6c0', maroonSilk: '#6a2a38', handloomPlain: '#efe8dc', handloomIvory: '#d9cdb4', linenStone: '#e0d6c8' };
 
 /** The picture and its controls. onShot(src): after a photo is taken. pick: may the piece be changed here? */
 export function studioPanel({ onShot, pick = true, label = 'Shoot' }) {
@@ -22,7 +22,7 @@ export function studioPanel({ onShot, pick = true, label = 'Shoot' }) {
       const r = await tryIt(() => post('shoot', { ...ST, draft: true }));
       if (k !== n) return;
       wait.style.visibility = 'hidden';
-      if (r) { img.src = r.image; img.style.visibility = 'visible'; }
+      if (r) { img.src = r.image; img.style.visibility = 'visible'; big.classList.toggle('bare', ST.backdrop === 'none'); }
     }, 160);
   };
   const slider = (name, key, min, max, step = 1) => {
@@ -42,7 +42,7 @@ export function studioPanel({ onShot, pick = true, label = 'Shoot' }) {
   });
   big.addEventListener('pointerup', () => (from = null));
   const sw = h('div', { class: 'sw' });
-  const paintSw = () => sw.replaceChildren(...Object.entries(BACK).map(([k, c]) => h('button', { class: ST.backdrop === k ? 'on' : '', style: `background:${c}`, title: k, 'aria-label': k, onclick: () => { ST.backdrop = k; paintSw(); draft(); } })));
+  const paintSw = () => sw.replaceChildren(...Object.entries(BACK).map(([k, c]) => h('button', { class: `${ST.backdrop === k ? 'on' : ''} ${c ? '' : 'none'}`, style: c ? `background:${c}` : '', title: c ? k : 'No background', 'aria-label': c ? k : 'No background', onclick: () => { ST.backdrop = k; paintSw(); draft(); } })));
   paintSw();
   const shape = h('div'), close = h('div');
   const paintSegs = () => {
@@ -55,7 +55,7 @@ export function studioPanel({ onShot, pick = true, label = 'Shoot' }) {
     h('div', { class: 'col' },
       pick ? h('select', { 'aria-label': 'Piece', onchange: (e) => { ST.slug = e.target.value; draft(); } }, app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === ST.slug }, p.name))) : h('b', {}, app.d.piece(ST.slug)?.name),
       h('div', { class: 'row' }, shape, close), sw, ...s.map((x) => x.el),
-      btn(label, 'studio', async (e) => { const r = await tryIt(() => post('shoot', { ...ST }), e.currentTarget); if (r) onShot(`/shots/${r.name}`, r.shots); }, 'go')));
+      btn(label, 'studio', async (e) => { const r = await tryIt(() => post('shoot', { ...ST }), e.currentTarget); if (r) { if (r.cut) (app.d.cuts ??= {})[`/shots/${r.name}`] = r.cut; onShot(`/shots/${r.name}`, r.shots); } }, 'go')));
 }
 
 /** The Studio screen's shelf of photos. */
@@ -63,7 +63,7 @@ export function shelf(onPost) {
   const el = h('div', { class: 'shots' });
   const paint = (list) => el.replaceChildren(...list.map((n) => h('div', {}, h('img', { src: `/shots/${n}`, loading: 'lazy', alt: n }), h('div', { class: 'row' },
     btn('', 'post', (e) => onPost(n, e.currentTarget), '', { name: 'Make a post' }),
-    h('a', { class: 'btn ic', href: `/shots/${n}?save=${n}`, 'aria-label': 'Save' }, icon('down')),
+    h('a', { class: 'btn ic', href: /-cut(-real)?\.jpg$/.test(n) ? `/nobg/shots_${n}/png.png?save=${n.replace(/\.jpg$/, '.png')}` : `/shots/${n}?save=${n}`, 'aria-label': 'Save' }, icon('down')),
     btn('', 'trash', async () => { if (confirm('Delete this photo?')) paint(await post('shot-delete', { name: n })); }, '', { name: 'Delete' })))));
   call('GET', 'shots').then(paint);
   return { el, paint: (list) => { paint(list); toast('Saved'); } };

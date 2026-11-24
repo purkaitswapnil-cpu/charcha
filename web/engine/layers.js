@@ -2,7 +2,7 @@
 // The same drawing makes the preview, the picture and every frame of a reel.
 import { photo } from '../shared/data.js';
 import { FONTS, PALETTE, SAFE, say } from '../shared/doc.js';
-import { clamp, clip, cover, cut, ease, fit, her, image, inOut, lerp, liftCut, onGround, place, realCut } from './draw.js';
+import { clamp, clip, cover, cut, ease, fit, her, image, inOut, lay, lerp, matteOf, place, realCut } from './draw.js';
 import { coverRect, herView } from './frame.js';
 
 export const FPS = 30;
@@ -30,24 +30,89 @@ export const forget = () => { got.clear(); sizes.clear(); tones.clear(); };
 const isClip = (src) => /\.(mp4|webm)$/i.test(src ?? '');
 const media = (src) => (isClip(src) ? clip(src) : image(src));
 const realOf = (d, slug) => d.real?.[slug] ?? [];
-const liftOf = (d, slug) => realOf(d, slug).find((m) => m.lift)?.lift ?? null;
-/** Clips, and photos that are more than a piece on a sheet. */
-const picturesOf = (d, slug) => realOf(d, slug).filter((m) => m.clip || !m.lift);
+/** A real piece cut out of its photo. */
+const cutOf = (d, slug) => realOf(d, slug).find((m) => m.cut)?.cut ?? null;
+/** Clips, and photos that are more than a piece on a ground. */
+const picturesOf = (d, slug) => realOf(d, slug).filter((m) => m.clip || !m.cut);
 
 /** How a piece layer is really shown: what it asks for, or the nearest thing there is. */
 export function lookOf(l, slug, d, three) {
-  const real = realOf(d, slug), lift = liftOf(d, slug);
+  const real = realOf(d, slug), own = cutOf(d, slug);
   if (l.look === 'file') return l.src ? 'file' : 'cut';
   if (l.look === 'real') return real.length ? 'real' : 'styled';
   if (l.look === 'her') return d.piece(slug)?.ear || d.piece(slug)?.worn ? 'her' : 'styled';
   if (l.look === '3d') {
     if (l.auto && picturesOf(d, slug).length) return 'real';
-    if (three && (lift || (!real.length && three.has(slug)))) return '3d';
-    return real.length && !lift ? 'real' : 'cut';
+    if (three && (own || (!real.length && three.has(slug)))) return '3d';
+    return real.length && !own ? 'real' : 'cut';
   }
-  if (l.look === 'detail' || l.look === 'styled') return real.length ? (picturesOf(d, slug).length ? 'real' : 'sheet') : l.look;
-  return real.length && !lift ? 'real' : 'cut';
+  if (l.look === 'detail' || l.look === 'styled') return real.length ? 'real' : l.look;
+  return real.length && !own ? 'real' : 'cut';
 }
+
+/* ------------------------------ with nothing behind it ------------------------------ */
+
+/** Which real photos and clips a layer shows. */
+function realList(l, slug, d) {
+  const all = realOf(d, slug), own = l.src ? all.filter((m) => m.src === l.src) : l.auto ? picturesOf(d, slug) : [];
+  return own.length ? own : all;
+}
+/** The picture a layer shows, if it's one that can stand without its background. */
+export function pictureOf(l, slug, d, look, n = 0) {
+  const src = l.type === 'photo' || look === 'file' ? l.src : look === 'detail' ? photo.detail(slug) : look === 'styled' ? photo.styled(slug) : look === 'real' ? realList(l, slug, d).filter((m, i, a) => i === n % a.length && !m.clip)[0]?.src : null;
+  return src && !isClip(src) ? src : null;
+}
+/** A piece's own cut-out. */
+const productOf = (slug, d) => (realOf(d, slug).length ? cutOf(d, slug)?.src ?? null : photo.product(slug));
+/** Every picture a document needs without its background. */
+export function pictures(doc, d) {
+  const out = new Set();
+  const add = (x) => x && out.add(x);
+  for (const sc of doc.scenes) sc.layers.forEach((l) => {
+    if (l.hide) return;
+    if (l.type === 'photo' && l.ground !== 'keep') add(pictureOf(l));
+    if (l.type === 'piece' && d.piece(doc.slots[l.slot])) {
+      const slug = doc.slots[l.slot], look = lookOf(l, slug, d, { has: () => true });
+      if (look === '3d' || look === 'cut') add(productOf(slug, d));
+      else if (l.ground !== 'keep') for (let n = 0; n < (look === 'real' ? realList(l, slug, d).length : 1); n++) add(pictureOf(l, slug, d, look, n));
+    }
+    if (l.type === 'box' || l.type === 'card') if (Number.isInteger(l.slot) && d.piece(doc.slots[l.slot])) add(productOf(doc.slots[l.slot], d));
+    if (l.type === 'group') for (const i of l.slots) if (d.piece(doc.slots[i])) add(productOf(doc.slots[i], d));
+  });
+  return [...out];
+}
+/**
+ * How cut-outs are asked for where they are not made yet. ask(src): what the server says; patience: how long a picture may
+ * wait for one before it's drawn without (ms); late(src): one has come since.
+ */
+export const cutting = { ask: null, patience: 900, late: null, now: new Map() };
+async function wantCut(src, d) {
+  const key = `x:${src}`;
+  if (got.has(key)) return;
+  d.cuts ??= {};
+  let info = d.cuts[src];
+  if (!info && cutting.ask) {
+    if (!cutting.now.has(src)) cutting.now.set(src, cutting.ask(src).then((i) => (d.cuts[src] = i), (e) => ({ src, why: 'failed', error: e.message })).finally(() => cutting.now.delete(src)));
+    const coming = cutting.now.get(src);
+    info = await Promise.race([coming, new Promise((ok) => setTimeout(ok, cutting.patience, null))]);
+    if (!info) return void coming.then(() => cutting.late?.(src));
+  }
+  if (!info) return;
+  if (info.why) got.set(key, null); else await want(key, () => matteOf(info));
+}
+/** The cut-out to draw for a layer, or null to show its picture whole. */
+function bare(l, src, d) {
+  if (!src || l.ground === 'keep') return null;
+  const c = d.cuts?.[src];
+  return c && !c.why && (c.sure || l.ground === 'cut') ? got.get(`x:${src}`) ?? null : null;
+}
+/** Is a layer's picture shown without its background? null: not known yet. */
+export function isBare(l, src, d) {
+  const c = d.cuts?.[src];
+  return l.ground === 'keep' ? false : !c ? null : Boolean(!c.why && (c.sure || l.ground === 'cut'));
+}
+/** A piece on its own: its cut-out, or until there is one the shop's picture with its page colour divided out. */
+const aPiece = (d, slug) => got.get(`x:${productOf(slug, d)}`) ?? got.get(cutKey(d, slug));
 
 /** Loads everything a scene may show, so drawing itself never waits. */
 export async function prepare(doc, sc, d) {
@@ -57,19 +122,20 @@ export async function prepare(doc, sc, d) {
   const pieceNeeds = (slug, l) => {
     const p = d.piece(slug);
     if (!p) return;
-    const real = realOf(d, slug), lift = liftOf(d, slug);
-    jobs.push(want(cutKey(d, slug), () => (real.length ? (lift ? liftCut(lift) : realCut(real.find((m) => !m.clip)?.src ?? real[0].poster)) : cut(p))));
-    for (const m of real) {
+    const real = realOf(d, slug), own = productOf(slug, d);
+    jobs.push((own ? wantCut(own, d) : Promise.resolve()).then(() => (own && got.get(`x:${own}`) ? null : want(cutKey(d, slug), () => (real.length ? realCut(real.find((m) => !m.clip)?.src ?? real[0].poster) : cut(p))))));
+    for (const [n, m] of real.entries()) {
       jobs.push(want(`m:${m.src}`, () => media(m.src)));
-      if (m.lift) jobs.push(want(`m:${m.lift.src}`, () => image(m.lift.src)));
+      if (l.type === 'piece' && l.ground !== 'keep' && ['real', 'detail', 'styled'].includes(l.look)) { const src = pictureOf(l, slug, d, 'real', n); if (src) jobs.push(wantCut(src, d)); }
     }
     if (l.look === 'detail') jobs.push(want(`m:${photo.detail(slug)}`, () => image(photo.detail(slug))));
     if (l.look === 'styled' || l.look === 'real') jobs.push(want(`m:${photo.styled(slug)}`, () => image(photo.styled(slug))));
-    if (lift && (l.look === 'detail' || l.look === 'styled')) jobs.push(want(`g:${lift.src}`, () => onGround(lift, ink(doc, d, 'champagne'))));
+    if (!real.length && l.ground !== 'keep' && l.type === 'piece') { const src = pictureOf(l, slug, d, lookOf(l, slug, d, null)); if (src) jobs.push(wantCut(src, d)); }
     if (l.look === 'her' && (p.ear || p.worn)) jobs.push(want(`h:${slug}`, () => her(p)));
   };
   for (const l of sc.layers) {
     if (l.src) jobs.push(want(`m:${l.src}`, () => media(l.src)));
+    if (l.src && !isClip(l.src) && l.ground !== 'keep' && (l.type === 'photo' || l.look === 'file')) jobs.push(wantCut(l.src, d));
     if (Number.isInteger(l.slot)) pieceNeeds(doc.slots[l.slot], l);
     if (l.type === 'group') for (const i of l.slots) pieceNeeds(doc.slots[i], l);
     if (l.font && l.font !== 'head' && l.font !== 'body') jobs.push(useFont(l.font, l.weight, l.italic));
@@ -77,7 +143,7 @@ export async function prepare(doc, sc, d) {
   for (const f of ['head', 'body']) jobs.push(useFont(family(doc, d, f), 500));
   await Promise.all(jobs);
 }
-const cutKey = (d, slug) => `c:${slug}:${liftOf(d, slug)?.src ?? realOf(d, slug)[0]?.src ?? ''}`;
+const cutKey = (d, slug) => `c:${slug}:${realOf(d, slug)[0]?.src ?? ''}`;
 
 const fonts = new Map();
 /** The owner's own font files: [{ family, src }]. */
@@ -257,6 +323,12 @@ function move2(move, p) {
 }
 const filterOf = (l) => [l.bright !== undefined && `brightness(${l.bright})`, l.sat !== undefined && `saturate(${l.sat})`].filter(Boolean).join(' ');
 
+/** A cut-out in a box, with its own place and movement. */
+function laid(g, m, l, r, e, { p, kick = 0, move = 'zoom' }) {
+  const z = e.still ? { zoom: 1, rot: 0, shift: [0, 0] } : move2(['zoom', 'out', 'in', 'pan', 'swing', 'drift', 'still'].includes(l.move) ? l.move : move, p);
+  lay(g, m, r.x, r.y, r.w, r.h, { scale: (l.zoom ?? 1) * z.zoom * (1 + 0.04 * kick), rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: filterOf(l), shift: [z.shift[0] + 0.5 - (l.fx ?? 0.5), z.shift[1] + 0.5 - (l.fy ?? 0.5)] });
+}
+
 /** A picture covering a box, with its own crop and movement. */
 function picture(g, el, r, l, e, { p, kick = 0 }) {
   if (!el) return;
@@ -315,10 +387,7 @@ D.piece = (g, l, r, e, rects) => {
   const look = lookOf(l, slug, d, e.three);
   const a = e.alpha;
   if (look === '3d') {
-    const up = liftOf(d, slug);
-    const dark = up && darkUnder(g, r, `${e.sc.id}${l.id}${slug}${Math.round(r.x)}${Math.round(r.y)}${JSON.stringify(e.sc.bg)}`);
-    if (dark) plate(g, r, e);
-    if (up) { const el = got.get(`m:${up.src}`); if (el) e.three.photo(slug, { src: up.src, el, box: up.box }); }
+    photo3(e, [slug]);
     g.save();
     if (l.tile) { const q = rects.get(l.tile); if (q) { const o = at(q, e.u); g.beginPath(); g.roundRect(o.x, o.y, o.w, o.h, 24 * e.u); g.clip(); } }
     e.three.piece(g, r, { slug, move: l.move, pose: l.pose, p, punch: punchOf(l, e, e.tl), alpha: a, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180, ...(l.tile ? { bleed: 0.5 } : {}) });
@@ -354,24 +423,27 @@ D.piece = (g, l, r, e, rects) => {
       } else picture(g, h.c, r, { fx: h.view.at[0], fy: h.view.at[1], ...l, zoom: (l.zoom ?? 1) * 1.05, move: l.move === 'in' ? 'in' : l.move }, e, { p });
     }
   } else if (look === 'file') {
-    picture(g, got.get(`m:${l.src}`), l.full ? fullBox(l, r, e, rects) : r, l, e, { p, kick: punchOf(l, e) });
+    const m = bare(l, pictureOf(l, slug, d, look), d);
+    if (m) laid(g, m, l, r, e, { p, kick: punchOf(l, e) }); else picture(g, got.get(`m:${l.src}`), l.full ? fullBox(l, r, e, rects) : r, l, e, { p, kick: punchOf(l, e) });
   } else if (look === 'real') {
-    const own = l.src ? realOf(d, slug).filter((m) => m.src === l.src) : picturesOf(d, slug), list = own.length ? own : realOf(d, slug);
+    const list = realList(l, slug, d);
     const many = list.length > 1 && !e.still, k = many ? Math.floor(e.tl / CUT) : 0, m = list[(k + (e.n ?? 0)) % list.length];
     const q = many ? (e.tl % CUT) / CUT : p, kick = many ? 1 - ease((e.tl % CUT) / 0.3) : punchOf(l, e, e.tl);
     const move = many ? ['zoom', 'out', 'pan'][k % 3] : l.move && ['zoom', 'out', 'pan', 'in', 'still', 'drift'].includes(l.move) ? l.move : 'zoom';
-    picture(g, got.get(`m:${m?.src}`), l.full ? fullBox(l, r, e, rects) : r, { ...l, move: m?.clip ? 'still' : move }, e, { p: q, kick });
-  } else if (look === 'sheet') picture(g, got.get(`g:${liftOf(d, slug).src}`), r, l, e, { p });
-  else if (look === 'detail' || look === 'styled') picture(g, got.get(`m:${look === 'detail' ? photo.detail(slug) : photo.styled(slug)}`), r, l, e, { p, kick: punchOf(l, e) });
-  else {
-    const c = got.get(cutKey(d, slug));
+    const x = m?.clip ? null : bare(l, m?.src, d);
+    if (x) laid(g, x, { ...l, move }, r, e, { p: q, kick }); else picture(g, got.get(`m:${m?.src}`), l.full ? fullBox(l, r, e, rects) : r, { ...l, move: m?.clip ? 'still' : move }, e, { p: q, kick });
+  } else if (look === 'detail' || look === 'styled') {
+    const src = pictureOf(l, slug, d, look), m = bare(l, src, d);
+    if (m) laid(g, m, l, r, e, { p, kick: punchOf(l, e) }); else picture(g, got.get(`m:${src}`), r, l, e, { p, kick: punchOf(l, e) });
+  } else {
+    const c = aPiece(d, slug);
     if (c) {
-      if (!c.photo && darkUnder(g, r, `${e.sc.id}${l.id}${slug}${Math.round(r.x)}${Math.round(r.y)}${JSON.stringify(e.sc.bg)}`)) plate(g, r, e);
+      if (!c.photo && !c.matte && darkUnder(g, r, `${e.sc.id}${l.id}${slug}${Math.round(r.x)}${Math.round(r.y)}${JSON.stringify(e.sc.bg)}`)) plate(g, r, e);
       const z = l.move === 'pulse' ? { zoom: e.still ? 1 : 1 + 0.045 * Math.max(0, Math.sin(e.t * 3.1 + (l.id.endsWith('B') ? Math.PI : 0))), rot: 0, shift: [0, 0] } : e.still ? { zoom: 1, rot: 0, shift: [0, 0] } : move2(l.move ?? 'drift', p);
       const f = filterOf(l);
-      if (f) g.filter = f;
-      if (l.flip) { g.translate(r.x * 2 + r.w, 0); g.scale(-1, 1); }
-      place(g, c, r.x, r.y + z.shift[1] * r.h, r.w, r.h, { scale: (l.zoom ?? 1) * (c.photo ? 1 : 0.98) * z.zoom, rot: z.rot });
+      if (f && !c.matte) g.filter = f;
+      if (l.flip && !c.matte) { g.translate(r.x * 2 + r.w, 0); g.scale(-1, 1); }
+      place(g, c, r.x, r.y + z.shift[1] * r.h, r.w, r.h, { scale: (l.zoom ?? 1) * (c.photo ? 1 : c.matte ? 0.93 : 0.98) * z.zoom, rot: z.rot, shadow: (l.shadow ?? 0.24) / 0.24, glass: l.glass ?? 0, flip: Boolean(l.flip), filter: f });
     }
   }
   g.restore();
@@ -396,8 +468,9 @@ D.photo = (g, l, r, e) => {
   g.save();
   g.globalAlpha *= e.alpha;
   turnAbout(g, l, r);
-  const el = got.get(`m:${l.src}`);
-  if (el) picture(g, el, r, { move: 'still', ...l }, e, { p: e.p });
+  const el = got.get(`m:${l.src}`), m = bare(l, pictureOf(l), e.d);
+  if (m) laid(g, m, l, r, e, { p: e.p, move: 'still' });
+  else if (el) picture(g, el, r, { move: 'still', ...l }, e, { p: e.p });
   else if (!e.clean) {
     g.setLineDash([10 * e.u, 10 * e.u]);
     g.strokeStyle = 'rgba(48,45,40,.4)';
@@ -407,14 +480,14 @@ D.photo = (g, l, r, e) => {
   g.restore();
 };
 
-const photo3 = (e, slugs) => { for (const s of slugs) { const up = liftOf(e.d, s), el = up && got.get(`m:${up.src}`); if (el) e.three.photo(s, { src: up.src, el, box: up.box }); } };
+const photo3 = (e, slugs) => { for (const s of slugs) { const own = cutOf(e.d, s), m = own && got.get(`x:${own.src}`); if (m) e.three.photo(s, m); } };
 D.group = (g, l, r, e) => {
   const { doc, d } = e, slugs = [...new Set(l.slots.map((i) => doc.slots[i]).filter((s) => d.piece(s)))];
   const n = slugs.length;
   if (!n) return;
   const gap = Math.max(0.35, Math.min(l.gap ?? 0.6, (e.dur - 1.8) / n));
   const when = slugs.map((_, i) => (e.still ? -9 : i === 0 && l.first ? -1 : 0.15 + i * gap));
-  const solid = e.three && slugs.every((s) => liftOf(d, s) || (!realOf(d, s).length && e.three.has(s)));
+  const solid = e.three && slugs.every((s) => cutOf(d, s) || (!realOf(d, s).length && e.three.has(s)));
   if (l.look !== 'cut' && solid) {
     photo3(e, slugs);
     e.three.group(g, r, { slugs, pose: l.pose, p: e.p, t: e.still ? 9 : e.t, at: when, alpha: e.alpha, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180 });
@@ -423,7 +496,7 @@ D.group = (g, l, r, e) => {
   // Cut-outs in the same places.
   const cells = n <= 1 ? [[0.1, 0.1, 0.8, 0.8]] : n === 2 ? [[0, 0, 0.55, 0.55], [0.45, 0.45, 0.55, 0.55]] : n === 3 ? [[0, 0, 0.5, 0.5], [0.5, 0.02, 0.5, 0.5], [0.2, 0.5, 0.6, 0.5]] : Array.from({ length: n }, (_, i) => [(i % 2) * 0.5, Math.floor(i / 2) / Math.ceil(n / 2), 0.5, 1 / Math.ceil(n / 2)]);
   slugs.forEach((s, i) => {
-    const c = got.get(cutKey(d, s)), k = e.still ? 1 : ease((e.t - when[i]) / 0.5), [x, y, w, h] = cells[i];
+    const c = aPiece(d, s), k = e.still ? 1 : ease((e.t - when[i]) / 0.5), [x, y, w, h] = cells[i];
     if (c && k > 0) place(g, c, r.x + x * r.w + 10 * e.u, r.y + y * r.h + 10 * e.u + (1 - k) * 60 * e.u, w * r.w - 20 * e.u, h * r.h - 20 * e.u, { alpha: clamp(k) * e.alpha, scale: 0.96 });
   });
 };
@@ -431,9 +504,9 @@ D.group = (g, l, r, e) => {
 D.box = (g, l, r, e) => {
   const { doc, d } = e, slug = Number.isInteger(l.slot) && l.open ? doc.slots[l.slot] : null;
   const t = e.still ? 9 : e.t;
-  if (e.three && (!slug || liftOf(d, slug) || e.three.has(slug))) {
+  if (e.three && (!slug || cutOf(d, slug) || e.three.has(slug))) {
     if (slug) photo3(e, [slug]);
-    const ok = slug && (liftOf(d, slug) || !realOf(d, slug).length);
+    const ok = slug && (cutOf(d, slug) || !realOf(d, slug).length);
     e.three.gift(g, r, { slug: ok ? slug : null, open: l.open, pose: l.pose, t, p: e.p, alpha: e.alpha, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180, look: { colour: ink(doc, d, l.colour ?? 'forest'), ribbon: ink(doc, d, l.ribbon ?? 'gold'), ink: ink(doc, d, l.colour ?? 'forest'), name: l.name ?? 'WINNIEE', font: face(doc, d, 'head') } });
     return;
   }
@@ -458,7 +531,7 @@ function flatBox(g, l, r, e, slug) {
     g.restore();
     if (l.open) { g.fillStyle = main; g.fillRect(18, 62, 184, 30); g.fillStyle = '#f6f1e6'; g.fill(TISSUE); g.strokeStyle = '#d9cfb8'; g.lineWidth = 0.8; g.stroke(TISSUE); }
   });
-  const c = slug ? got.get(cutKey(d, slug)) : null;
+  const c = slug ? aPiece(d, slug) : null;
   if (c) place(g, c, r.x + r.w * 0.2, r.y, r.w * 0.6, by + 70 * u - r.y, { align: 'bottom' });
   in2(() => {
     g.fillStyle = main; g.beginPath(); g.roundRect(12, 86, 196, 88, 6); g.fill();
@@ -479,7 +552,7 @@ D.card = (g, l, r, e) => {
   g.restore();
   const total = f.lines.join('').length;
   const shown = l.write && !e.still ? Math.floor(clamp((e.t - 0.1) / Math.max(1, e.dur * 0.5)) * total * 1.02 + (e.first ? total * 0.12 : 0)) : total;
-  const solid = e.three && (!slug || liftOf(d, slug) || (!realOf(d, slug).length && e.three.has(slug)));
+  const solid = e.three && (!slug || cutOf(d, slug) || (!realOf(d, slug).length && e.three.has(slug)));
   if (l.look !== '2d' && solid) {
     if (slug) photo3(e, [slug]);
     e.three.note(g, r, { slug, lines: f.lines, size: Math.round(f.size), shown, font, ink: inkC, paper, edge: rim, pose: l.pose, t: e.still ? 99 : e.t, p: e.p, pieceAt: e.dur * 0.6, alpha: e.alpha, shadow: l.shadow ?? 0.24, roll: ((l.rot ?? 0) * -Math.PI) / 180 });
@@ -487,7 +560,7 @@ D.card = (g, l, r, e) => {
   }
   // Flat: the card, and the piece under it.
   const cw = r.w * (slug ? 0.92 : 1), k = cw / 1300, ch = Math.min(r.h * (slug ? 0.58 : 1), Math.max(560 * k * 1.15, (f.h + 300) * k)), x = r.x + (r.w - cw) / 2;
-  const c = slug ? got.get(cutKey(d, slug)) : null;
+  const c = slug ? aPiece(d, slug) : null;
   g.save();
   g.globalAlpha *= e.alpha;
   turnAbout(g, l, r);

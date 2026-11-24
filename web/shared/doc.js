@@ -159,6 +159,12 @@ function closeUp(s, c, k, { look, move }) {
 }
 L.turn = (s, c, k) => (s.text ? closeUp(s, c, k, { look: '3d', move: s.cam ?? 'macro' }) : L.piece({ ...s, text: s.sub, sub: undefined, theme: s.theme ?? 'parchment' }, c, k));
 L.photo = (s, c, k) => {
+  // A studio photo with nothing behind it is a piece on this picture's own ground.
+  if (s.src && /-cut(-real)?\.jpg$/.test(s.src)) {
+    const out = closeUp(s, c, k, { look: 'file', move: 'zoom' });
+    out.layers[0] = { ...out.layers[0], src: s.src, auto: undefined };
+    return out;
+  }
   if (s.src) {
     return {
       bg: { type: 'image', src: s.src, shade: s.text ? 0.25 : 0 },
@@ -172,7 +178,7 @@ L.photo = (s, c, k) => {
     };
   }
   if (s.photo === 'styled') {
-    return { bg: { type: 'color', color: 'parchment' }, layers: [{ id: 'piece1', type: 'piece', slot: k.i(s.slug), look: 'styled', move: 'zoom', box: [0, 0, 1080, c.H] }, ...(s.swipe ? [arrow(c, 'parchment')] : [])] };
+    return { bg: { type: 'color', color: 'parchment' }, layers: [{ id: 'piece1', type: 'piece', slot: k.i(s.slug), look: 'styled', ground: 'keep', move: 'zoom', box: [0, 0, 1080, c.H] }, ...(s.swipe ? [arrow(c, 'parchment')] : [])] };
   }
   if (!s.text && c.reel) return L.piece({ ...s, text: s.sub, sub: undefined, theme: 'parchment', i: 1 }, c, k);
   return closeUp(s, c, k, { look: '3d', move: 'macro' });
@@ -542,7 +548,7 @@ function cleanLayer(l, slots) {
     out: l.out && typeof l.out === 'object' ? put({ type: one(l.out.type, ['none', 'fade', 'left', 'right', 'drop'], 'none'), dur: num(l.out.dur, 0.05, 5, undefined) }) : undefined,
   });
   const words = { font: font(l.font), weight: num(l.weight, 100, 900, undefined), italic: l.italic ? true : undefined, size: num(l.size, 8, 900, undefined), min: num(l.min, 6, 400, undefined), color: l.color === undefined ? undefined : colour(l.color), align: one(l.align, ['left', 'center', 'right'], undefined), lead: num(l.lead, 0.6, 3, undefined), track: num(l.track, -30, 120, undefined), lines: num(l.lines, 1, 30, undefined), maxH: num(l.maxH, 10, 4000, undefined), upper: l.upper ? true : undefined, shadow: num(l.shadow, 0, 1, undefined), back: l.back === undefined ? undefined : colour(l.back), backPad: num(l.backPad, 0, 200, undefined), slots: list, valign: one(l.valign, ['top', 'middle', 'bottom'], undefined) };
-  const pic = { src: path(l.src), look: one(l.look, LOOKS, undefined), fit: one(l.fit, ['cover', 'contain', 'spread'], undefined), move: one(l.move, [...MOVES, ...MOVES2, 'in', 'pulse', 'custom'], undefined), radius: num(l.radius, 0, 2000, undefined), shade: num(l.shade, 0, 1, undefined), zoom: num(l.zoom, 0.2, 6, undefined), fx: num(l.fx, 0, 1, undefined), fy: num(l.fy, 0, 1, undefined), flip: l.flip ? true : undefined, sat: num(l.sat, 0, 3, undefined), bright: num(l.bright, 0.2, 3, undefined) };
+  const pic = { src: path(l.src), look: one(l.look, LOOKS, undefined), fit: one(l.fit, ['cover', 'contain', 'spread'], undefined), move: one(l.move, [...MOVES, ...MOVES2, 'in', 'pulse', 'custom'], undefined), radius: num(l.radius, 0, 2000, undefined), shade: num(l.shade, 0, 1, undefined), zoom: num(l.zoom, 0.2, 6, undefined), fx: num(l.fx, 0, 1, undefined), fy: num(l.fy, 0, 1, undefined), flip: l.flip ? true : undefined, sat: num(l.sat, 0, 3, undefined), bright: num(l.bright, 0.2, 3, undefined), ground: one(l.ground, ['keep', 'cut'], undefined), glass: num(l.glass, 0, 1, undefined) };
   const pose = l.pose && typeof l.pose === 'object' ? put({ el: pair(l.pose.el, 2, 89), az: pair(l.pose.az, -360, 360), k: pair(l.pose.k, 0.1, 4), light: pair(l.pose.light, -360, 360), ry: pair(l.pose.ry, -1080, 1080), rz: pair(l.pose.rz, -360, 360), y: pair(l.pose.y, -2, 40), part: one(l.pose.part, ['all', 'detail'], undefined) }) : undefined;
   const three = { shadow: num(l.shadow, 0, 1, undefined), pose, punch: l.punch ? true : undefined };
   const extra = {
@@ -551,7 +557,7 @@ function cleanLayer(l, slots) {
     group: put({ slots: list ?? [], look: one(l.look, ['3d', 'cut'], '3d'), first: l.first ? true : undefined, gap: num(l.gap, 0, 4, undefined), ...three }),
     box: put({ slot, open: Boolean(l.open), ...three, ribbon: l.ribbon === undefined ? undefined : colour(l.ribbon, 'gold'), colour: l.colour === undefined ? undefined : colour(l.colour, 'forest'), name: l.name === undefined ? undefined : str(l.name, 24) }),
     card: put({ text: str(l.text, 400), look: one(l.look, ['2d', '3d'], '3d'), slot, write: l.write ? true : undefined, paper: l.paper === undefined ? undefined : colour(l.paper, 'white'), edge: l.edge === undefined ? undefined : colour(l.edge, 'gold'), ...three, font: font(l.font), weight: words.weight, italic: l.italic === false ? false : undefined, size: words.size, color: words.color }),
-    photo: put({ ...pic }),
+    photo: put({ ...pic, shadow: three.shadow }),
     shape: put({ shape: one(l.shape, ['rect', 'ellipse', 'line'], 'rect'), fill: l.fill === 'none' ? 'none' : colour(l.fill, 'forest'), stroke: l.stroke === undefined ? undefined : colour(l.stroke), width: num(l.width, 0, 80, undefined), radius: num(l.radius, 0, 2000, undefined), glass: num(l.glass, 0, 80, undefined) }),
     list: put({ items: (Array.isArray(l.items) ? l.items : []).slice(0, 12).map((x) => str(x, 160)), row: num(l.row, 30, 500, 132), rule: l.rule === 'none' ? 'none' : l.rule === undefined ? undefined : colour(l.rule), ...words }),
     chat: put({ messages: (Array.isArray(l.messages) ? l.messages : []).slice(0, 14).map((m) => ({ me: Boolean(m?.me), text: str(m?.text, 240) })), mine: colour(l.mine, 'forest'), theirs: colour(l.theirs, 'white'), font: words.font, size: words.size }),

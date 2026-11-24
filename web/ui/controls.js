@@ -109,7 +109,7 @@ export function fonts(label, value, on, { brand = true, shown } = {}) {
 export function pieceGrid(value, on) {
   return h('div', { class: 'pgrid' }, app.d.live.map((p) => h('button', { class: p.slug === value ? 'on' : '', title: `${p.name}, ${inr(p.price)}`, onclick: () => on(p.slug) }, h('img', { src: cover1(p.slug), alt: '', loading: 'lazy' }), h('span', {}, p.name), h('span', { class: 'soft' }, inr(p.price)))));
 }
-export const cover1 = (slug) => { const r = app.d.real?.[slug]?.[0]; return r ? (r.clip ? r.poster : r.lift?.src ?? r.src) : photo.thumb(slug); };
+export const cover1 = (slug) => { const r = app.d.real?.[slug]?.[0]; return r ? (r.clip ? r.poster : r.cut?.png ?? r.src) : photo.thumb(slug); };
 
 /* ------------------------------ pictures ------------------------------ */
 
@@ -142,5 +142,5 @@ export async function library(anchor, { slug = null, value = null, on, clips = t
 /** The studio, for one piece, in a window of its own. */
 export function shootFor(slug, on) {
   ST.slug = slug;
-  pop(document.querySelector('dialog[open]') ?? document.body, h('div', { class: 'col' }, h('div', { class: 'row' }, h('h2', { style: 'margin-right:auto' }, 'Studio'), btn('', 'x', closePop, '', { name: 'Close' })), studioPanel({ pick: false, label: 'Shoot and use', onShot: (src) => { closePop(); on({ src, clip: false }); } })), { wide: true });
+  pop(document.querySelector('dialog[open]') ?? document.body, h('div', { class: 'col' }, h('div', { class: 'row' }, h('h2', { style: 'margin-right:auto' }, 'Studio'), btn('', 'x', closePop, '', { name: 'Close' })), studioPanel({ pick: false, label: 'Shoot and use', onShot: (src) => { closePop(); on({ src, clip: false, keep: ST.backdrop !== 'none' }); } })), { wide: true });
 }

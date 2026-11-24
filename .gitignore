@@ -5,6 +5,8 @@ data/real/
 data/media/
 data/fonts/
 data/cloth/
+data/nobg/
+data/models/
 !data/winniee.json
 node_modules/
 *.log

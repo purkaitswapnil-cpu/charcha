@@ -1,6 +1,6 @@
 // Runs in a hidden browser: draws finished pictures, and streams a reel's frames to the server.
 import { index } from '../shared/data.js';
-import { image, loadFonts } from './draw.js';
+import { loadFonts, matteOf } from './draw.js';
 import { FPS, addFonts, coverAt, forget, frame, hasClips, prepare, seek, still, timeline } from './layers.js';
 
 const canvas = document.createElement('canvas');
@@ -78,11 +78,18 @@ window.reel = async (doc, bpm, job) => {
   return { total: n / FPS, frames: n };
 };
 
+/** A real piece's cut-out, if it has one. */
+const ownOf = async (slug) => { const c = data.real?.[slug]?.find((m) => m.cut)?.cut; return c ? matteOf(c) : null; };
 /** A photo of a piece, real or from its 3D model. */
 window.photoShoot = async (o) => {
   await load();
-  const up = data.real?.[o.slug]?.find((m) => m.lift)?.lift;
-  return (await import('./studio3d.js')).shot(o, up ? { ...up, el: await image(up.src) } : null).split(',')[1];
+  return (await import('./studio3d.js')).shot(o, await ownOf(o.slug)).split(',')[1];
+};
+
+/** The same with nothing behind it, in its three parts. */
+window.photoMatte = async (o) => {
+  await load();
+  return (await import('./studio3d.js')).matte(o, await ownOf(o.slug));
 };
 
 window.cloth = async (name) => (await import('./studio3d.js')).cloth(name).split(',')[1];

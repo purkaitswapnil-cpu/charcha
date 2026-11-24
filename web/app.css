@@ -286,6 +286,10 @@ img.can { cursor: pointer; }
 .studio .big img { max-height: 70vh; max-width: 100%; border-radius: 10px; }
 .sw { display: flex; gap: 8px; flex-wrap: wrap; }
 .sw button { width: 38px; height: 38px; border-radius: 38px; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+.cutting { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 14px; border-radius: 20px; background: rgba(23, 61, 53, .9); color: #f4f0e6; font-size: 14px; pointer-events: none; }
+.cutting[hidden] { display: none; }
+.sw button.none, .studio .big.bare { background: repeating-conic-gradient(#e4ddcc 0 25%, #f6f2e8 0 50%) 0 0 / 20px 20px; }
+.sw button.none { background-size: 13px 13px; }
 .sw button.on { box-shadow: 0 0 0 2px var(--forest); }
 .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 24px; }
 .shots div { position: relative; }
