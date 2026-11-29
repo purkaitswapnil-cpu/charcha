@@ -403,12 +403,12 @@ export function compile(spec, d) {
 
 /** A new picture in a layout, for the pieces a post already has. */
 export function layoutScene(layout, doc, d, { theme = 'parchment' } = {}) {
-  const s = doc.slots.filter((x) => d.piece(x)), p = d.piece(s[0]) ?? d.live[0];
+  const s = doc.slots.filter((x) => d.piece(x)), p = d.piece(s[0]) ?? d.ours[0];
   const spec = {
     title: { scene: 'title', theme, text: 'Your words here.', pieces: s.slice(0, 3) }, piece: { scene: 'piece', theme, slug: p.slug, text: p.name, sub: p.gift, price: inr(p.price) },
     turn: { scene: 'turn', cam: 'macro', slug: p.slug, text: 'Your words here.' }, her: { scene: 'her', slug: p.slug, text: 'Your words here.' }, photo: { scene: 'photo', photo: 'styled', slug: p.slug },
-    versus: { scene: 'versus', a: s[0] ?? p.slug, b: s[1] ?? d.live.find((x) => x.slug !== p.slug).slug, text: 'A or B?' }, grid: { scene: 'grid', theme, text: 'Your words here.', pieces: s.length >= 2 ? s.slice(0, 4) : d.live.slice(0, 4).map((x) => x.slug) },
-    look: { scene: 'look', theme, text: 'Together.', pieces: s.length >= 2 ? s.slice(0, 4) : d.live.slice(0, 3).map((x) => x.slug) }, box: { scene: 'box', theme, slug: p.slug, text: 'Boxed. With your note.' }, note: { scene: 'note', theme: 'sage', slug: p.slug, text: 'Your words here.' },
+    versus: { scene: 'versus', a: s[0] ?? p.slug, b: s[1] ?? d.ours.find((x) => x.slug !== p.slug).slug, text: 'A or B?' }, grid: { scene: 'grid', theme, text: 'Your words here.', pieces: s.length >= 2 ? s.slice(0, 4) : d.ours.slice(0, 4).map((x) => x.slug) },
+    look: { scene: 'look', theme, text: 'Together.', pieces: s.length >= 2 ? s.slice(0, 4) : d.ours.slice(0, 3).map((x) => x.slug) }, box: { scene: 'box', theme, slug: p.slug, text: 'Boxed. With your note.' }, note: { scene: 'note', theme: 'sage', slug: p.slug, text: 'Your words here.' },
     guess: { scene: 'guess', theme: 'sage', slug: p.slug, text: p.name, price: inr(p.price) }, list: { scene: 'list', text: 'Your words here.', items: ['One', 'Two', 'Three'] }, end: { scene: 'end', text: 'Follow for launch day', tagline: d.brand?.tagline ?? '' },
     chat: { scene: 'chat', text: 'Your words here.', messages: [{ me: true, text: 'Hi' }, { text: 'Hello' }] }, blank: null,
   }[layout];
@@ -582,12 +582,12 @@ function cleanBg(b) {
 /** Only what a document may hold, within sensible limits. Unknown pieces fall out. Returns null when it isn't one. */
 export function clean(doc, d, sizes) {
   if (!doc || typeof doc !== 'object' || !Array.isArray(doc.scenes) || !doc.scenes.length || !sizes[doc.kind]) return null;
-  const slots = (Array.isArray(doc.slots) ? doc.slots : []).slice(0, 12).map((s) => (d.piece(s) ? s : d.live[0].slug));
+  const slots = (Array.isArray(doc.slots) ? doc.slots : []).slice(0, 12).map((s) => (d.piece(s) ? s : d.ours[0].slug));
   const ids = new Set();
   const fresh = (id, p) => { let x = id; while (!x || ids.has(x)) x = newId(p); ids.add(x); return x; };
   const st = doc.style ?? {};
   return {
-    v: 1, kind: doc.kind, size: [...sizes[doc.kind]], slots: slots.length ? slots : [d.live[0].slug],
+    v: 1, kind: doc.kind, size: [...sizes[doc.kind]], slots: slots.length ? slots : [d.ours[0].slug],
     style: put({ look: design(st.look)?.id, tone: one(st.tone, ['own', 'brand'], undefined), seed: num(st.seed, 0, 9999, undefined), head: font(st.head), body: font(st.body), colors: st.colors && typeof st.colors === 'object' ? Object.fromEntries(Object.entries(st.colors).filter(([k, v]) => k in PALETTE && /^#[0-9a-f]{6}$/i.test(v))) : undefined }),
     scenes: doc.scenes.slice(0, 20).map((sc) => {
       const seen = new Set();

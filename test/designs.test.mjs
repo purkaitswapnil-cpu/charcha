@@ -17,6 +17,7 @@ const { hasPrice, index, photo } = await import('../web/shared/data.js');
 const { FORMATS, SIZES, build, create, problemsIn } = await import('../web/shared/formats.js');
 const { clean, swap, words } = await import('../web/shared/doc.js');
 const { stops } = await import('../web/shared/rules.js');
+const { reply } = await import('../lib/replies.mjs');
 const site = JSON.parse(fs.readFileSync(new URL('../data/winniee.json', import.meta.url), 'utf8'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
@@ -119,4 +120,21 @@ test('screenshots kept for reference are not AI, and still never go out', () => 
   assert.equal(dummy(spec, {}), true);
   const her = create({ id: 'h', date: '2026-12-10', time: '10:00', kind: 'reel', formatId: 'her', d, settings: DEFAULTS, params: { slug: 'seen-in-a-reel' } });
   assert.equal(build(her, d, DEFAULTS).ai, true);
+});
+
+test('left to itself, Charcha never picks a piece from someone else’s screenshots', () => {
+  assert.ok(d.live.some((p) => p.slug === 'seen-in-a-reel') && !d.ours.some((p) => p.slug === 'seen-in-a-reel'));
+  for (const f of FORMATS) for (const kind of f.kinds) for (let seed = 0; seed < 12; seed++) {
+    const it = create({ id: `o${seed}`, date: '2026-12-10', time: '10:00', kind, formatId: f.id, d, settings: DEFAULTS, seed: `${f.id}${seed}` });
+    assert.ok(!build(it, d, DEFAULTS).slugs.includes('seen-in-a-reel'), `${f.id} ${kind}`);
+  }
+  for (const x of ideas({ n: 12, d, settings: DEFAULTS, date: '2026-12-10', seed: 5 })) assert.ok(!JSON.stringify(x.params).includes('seen-in-a-reel'));
+});
+
+test('replies quote prices from pieces for sale only', () => {
+  for (const q of ['price?', 'what is your price range', 'gift under 100', 'how much are your earrings']) {
+    const r = reply(q, { d, settings: DEFAULTS, channel: 'instagram', now: '2026-12-01' });
+    const text = JSON.stringify(r);
+    assert.ok(!/₹0|Moonlit|Reel Studs|NaN|null/.test(text), `${q}: ${text}`);
+  }
 });

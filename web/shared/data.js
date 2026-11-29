@@ -23,6 +23,8 @@ export function index(data) {
     piece: (slug) => bySlug.get(slug),
     look: (slug) => data.looks.find((l) => l.slug === slug),
     live: data.products.filter((p) => p.availability !== 'sold-out'),
+    /** What Charcha picks by itself: not designs whose pictures are someone else's (reference screenshots). */
+    ours: data.products.filter((p) => p.availability !== 'sold-out' && !(p.design && p.pictures === 'reference')),
     /** What can be priced, compared or put under a budget. */
     forSale: data.products.filter((p) => p.availability !== 'sold-out' && hasPrice(p)),
     /** Gift finder picks: up to five pieces, best first. */

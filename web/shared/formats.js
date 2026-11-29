@@ -191,7 +191,7 @@ add({
   fields: [{ key: 'a', type: 'piece' }, { key: 'b', type: 'piece' }],
   start: (seed, d, ctx) => {
     const a = ctx.freshest(seed);
-    const pool = d.live.filter((p) => p.slug !== a && p.category === d.piece(a).category);
+    const pool = d.ours.filter((p) => p.slug !== a && p.category === d.piece(a).category);
     return { a, b: [...pool].sort((x, y) => ctx.freshness(y.slug) - ctx.freshness(x.slug) || hash(seed + x.slug) - hash(seed + y.slug))[0].slug };
   },
   texts: (it) => ({ title: pickBy(['Which one would she pick?', 'Pick one for her.', 'Which one is her?', 'A or B for her?', 'Only one. Which?', 'Her pick: A or B?'], v(it)) }),
@@ -266,7 +266,7 @@ add({
   id: 'nosize', name: 'No size to guess', pillar: 'help', kinds: ['post', 'reel'],
   fields: [{ key: 'slugs', type: 'pieces', max: 4 }],
   start: (seed, d, ctx) => {
-    const pool = d.live.filter((p) => noSize(p)).sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug));
+    const pool = d.ours.filter((p) => noSize(p)).sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug));
     const slugs = [];
     for (const p of pool) if (slugs.length < 3 && !slugs.some((s) => d.piece(s).category === p.category)) slugs.push(p.slug);
     return { slugs };
@@ -284,7 +284,7 @@ add({
 add({
   id: 'match', name: 'Match her style', pillar: 'help', kinds: ['post'],
   fields: [{ key: 'slugs', type: 'pieces', max: 4 }],
-  start: (seed, d, ctx) => ({ slugs: d.live.filter((p) => p.facts.outfits?.length).sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug)).slice(0, 3).map((p) => p.slug) }),
+  start: (seed, d, ctx) => ({ slugs: d.ours.filter((p) => p.facts.outfits?.length).sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug)).slice(0, 3).map((p) => p.slug) }),
   texts: () => ({ title: 'Look at what she wears.', sub: 'Then pick.' }),
   scenes: (it, t, d) => [
     { scene: 'title', theme: theme(it), text: t.title, sub: t.sub, pieces: it.params.slugs, swipe: true },
@@ -404,7 +404,7 @@ export function problemsIn(spec, d, ctx) {
 export function create({ id, date, time, kind, formatId, d, settings, pick = {}, params = {} }) {
   const f = format(formatId);
   const ctx = {
-    date, freshness: () => 0, rest: () => 0, freshest: (seed) => pickBy(d.live, seed).slug, ...pick,
+    date, freshness: () => 0, rest: () => 0, freshest: (seed) => pickBy(d.ours, seed).slug, ...pick,
   };
   return { id, date, time, kind, format: formatId, params: { ...f.start(id, d, ctx), ...params }, texts: {}, caption: null, status: 'idea', made: null };
 }
