@@ -109,8 +109,8 @@ test('the opening nine fill a profile, three a day', () => {
 
 test('rules stop what must not go out', () => {
   const ctx = { orders: 'closed', website: '', prices };
-  for (const bad of ['Handmade with love', 'Hand-poured resin', 'Hypoallergenic', 'tarnish-free', 'Waterproof', '20% off', 'Sale ends soon', 'Only 3 left', 'Best seller', 'Made in India', '5 star reviews', 'winniee.in', 'https://x.y', 'Shop now', 'Link in bio', 'Sterling silver']) assert.ok(stops(check(bad, 'caption', ctx)).length, bad);
-  for (const ok of ['Designed in India', 'Gold-tone finish', 'A pressed gulmohar flower, held in clear resin.', 'Little champagne stars on a fine chain.', 'Under ₹999.', 'Wrong size? Exchange in 7 days', 'Save this for later.']) assert.deepEqual(check(ok, 'caption', ctx).map((p) => p.say), [], ok);
+  for (const bad of ['Handmade with love', 'Hand-poured resin', 'Hypoallergenic', 'tarnish-free', 'Waterproof', '20% off', 'Sale ends soon', 'Only 3 left', 'Best seller', 'Made in India', '5 star reviews', 'winniee.in', 'https://x.y', 'Shop now', 'Link in bio', 'Sterling silver', 'On a silver chain', '925 silver']) assert.ok(stops(check(bad, 'caption', ctx)).length, bad);
+  for (const ok of ['Designed in India', 'Gold-tone finish', 'In a silver-tone square.', 'A silver tone hook', 'A pressed gulmohar flower, held in clear resin.', 'Little champagne stars on a fine chain.', 'Under ₹999.', 'Wrong size? Exchange in 7 days', 'Save this for later.']) assert.deepEqual(check(ok, 'caption', ctx).map((p) => p.say), [], ok);
   assert.ok(check('Now ₹123', 'caption', ctx).some((p) => p.id === 'price'));
   assert.equal(stops(check('Shop: link in bio. winniee.in', 'caption', { orders: 'open', website: 'winniee.in', prices })).length, 0);
   assert.ok(check('#a #b #c #d #e #f', 'caption', ctx).some((p) => p.id === 'tags'));

@@ -8,7 +8,7 @@ const WORDS = [
   ['water', /tarnish|water-?proof|water[- ]resistant|sweat-?proof|anti[- ]tarnish/i, 'Not claimed: waterproof or tarnish-free'],
   ['offer', /\bdiscounts?\b|\bsale\b|% ?off|\boffers?\b|\bcoupon|\bdeal\b|\bfree gift\b|limited time|only \d+ left|selling fast|last chance|hurry|\bwas ₹|\bmrp\b/i, 'No discounts or urgency'],
   ['proof', /\bbest[- ]?sell|\breviews?\b|\brated\b|\bratings?\b|\b\d(\.\d)? ?stars?\b|customers love|everyone loves|loved by|trending\b|as seen/i, 'No reviews or popularity claims'],
-  ['metal', /\breal gold|solid gold|gold[- ]plated|\b(14|18|22|24) ?k\b|sterling|\bsilver\b/i, 'Not claimed: precious metal'],
+  ['metal', /\breal gold|solid gold|gold[- ]plated|\b(14|18|22|24) ?k\b|sterling|\bsilver\b(?![- ]?(?:tone|toned|colou?r|colou?red|finish)\b)/i, 'Not claimed: precious metal'],
   ['origin', /\bmade in india\b/i, 'Say “Designed in India”'],
   ['promise', /\bguarantee|\b100 ?%|money[- ]back|no\.? ?1\b|#1\b|cheapest|lowest price/i, 'Promise we can’t keep'],
 ];
