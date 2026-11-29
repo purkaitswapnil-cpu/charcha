@@ -715,11 +715,12 @@ D.text = (g, l, r, e, rects) => {
     g.roundRect(r.x, r.y, r.w, r.h, Math.min(16 * u, r.h / 2));
     g.fill();
   }
-  let fx = l.fx && l.fx !== 'none' ? l.fx : null;
+  let fx = l.fx && l.fx !== 'none' ? l.fx : null, seen = null;
   if (K) {
     // A style may put anything behind the words: they keep to a colour that reads there.
     const w = Math.min(r.w, inkWidth(g, doc, d, l, f) * u), tx = l.align === 'center' ? r.x + (r.w - w) / 2 : l.align === 'right' ? r.x + r.w - w : r.x;
-    const own = ['foil', 'chrome', 'brass', 'retro', 'cut', 'hard', 'wave', 'inflate', 'block', 'glitch', 'neon'].includes(fx), seen = readable(g, { x: tx, y: r.y, w, h: r.h }, color, K.C, f.size > 60 ? 3 : 4.2, `${K.id}${doc.style.tone ?? ''}${e.sc.id}${l.id}${K.ground}${color}${Math.round(tx / u)},${Math.round(r.y / u)},${Math.round(w / u)}|${JSON.stringify(e.sc.bg)}`);
+    const own = ['foil', 'chrome', 'brass', 'retro', 'cut', 'hard', 'wave', 'inflate', 'block', 'glitch', 'neon'].includes(fx);
+    seen = readable(g, { x: tx, y: r.y, w, h: r.h }, color, K.C, f.size > 60 ? 3 : 4.2, `${K.id}${doc.style.tone ?? ''}${e.sc.id}${l.id}${K.ground}${color}${Math.round(tx / u)},${Math.round(r.y / u)},${Math.round(w / u)}|${JSON.stringify(e.sc.bg)}`);
     if (!l.back) color = seen.color;
     // Gold on cream can't be read: there it's plain.
     const metal = { foil: '#d8a850', brass: '#d9a441', chrome: '#dfe6f5', retro: K.C.a, neon: K.C.paper }[fx];
@@ -727,8 +728,10 @@ D.text = (g, l, r, e, rects) => {
     if (seen.plate && !l.back && !own && l.id !== 'logo') { g.fillStyle = contrast(color, K.C.panel) > contrast(color, K.ground) ? K.C.panel : K.ground; g.globalAlpha *= 0.92; g.beginPath(); g.roundRect(tx - 18 * u, r.y - 10 * u, w + 36 * u, r.h + 18 * u, 14 * u); g.fill(); g.globalAlpha /= 0.92; }
   }
   const pal = K?.C ?? { ink: ink(doc, d, 'ink'), paper: '#fffdf8', a: ink(doc, d, 'forest'), b: ink(doc, d, 'gold'), c: ink(doc, d, 'blush'), d: ink(doc, d, 'muted') };
-  const bold = [pal.a, pal.c, pal.d, pal.b].filter((v) => contrast(v, K?.ground ?? '#f4f0e6') > 1.7);
-  const how = fx ? { css: font(f.size * u), size: f.size * u, track: (l.track ?? 0) * u, align: l.align, fx, C: pal, t: e.t, still: e.still, color: fx === 'inflate' || fx === 'block' ? bold[(K?.n ?? 0) % Math.max(1, bold.length)] ?? pal.a : color, bright: [pal.paper, pal.b, pal.c, pal.d].map((v, i, a) => a[(i + (K?.n ?? 0) + 1) % 4]).find((v) => contrast(v, K?.ground ?? '#ffffff') > 1.35) ?? pal.paper, accents: [pal.a, pal.c, pal.b, pal.d].filter((v) => contrast(v, '#fffdf6') > 1.4) } : null;
+  // Bold lettering takes a colour of the style that reads on what is really behind it, varied from post to post.
+  const under = seen?.mean ?? K?.ground ?? '#f4f0e6', turn = (list, k) => list.map((v, i, a) => a[(i + k) % a.length]);
+  const clear = (list, need) => list.find((v) => contrast(v, under) >= need) ?? list.reduce((x, y) => (contrast(y, under) > contrast(x, under) ? y : x));
+  const how = fx ? { css: font(f.size * u), size: f.size * u, track: (l.track ?? 0) * u, align: l.align, fx, C: pal, t: e.t, still: e.still, color: fx === 'inflate' || fx === 'block' ? clear(turn([pal.a, pal.c, pal.d, pal.b], K?.n ?? 0), 2.6) : color, bright: clear(turn([pal.paper, pal.b, pal.c, pal.d], (K?.n ?? 0) + 1), 3), accents: [pal.a, pal.c, pal.b, pal.d].filter((v) => contrast(v, '#fffdf6') > 1.4) } : null;
   g.font = font(f.size * u);
   g.letterSpacing = `${(l.track ?? 0) * u}px`;
   g.fillStyle = color;
