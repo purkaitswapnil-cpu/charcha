@@ -32,12 +32,14 @@ folder('no-picture-yet', { ...base, name: 'Nothing' }, ['detail.jpg']);
 folder('Bad Slug', base);
 folder('amber-sandhya-hoops', { ...base, name: 'Shadow' });
 folder('priced-later', { ...base, name: 'Tara Drops', price: 899 });
+folder('seen-in-a-reel', { ...base, name: 'Reel Studs', pictures: 'reference' }, ['product.jpg']);
 const list = designs.list(new Set(site.products.map((p) => p.slug)));
 const d = index({ ...site, products: [...site.products, ...list] }), D = d.piece('moonlit-kamal-studs');
 const ctx = { orders: 'closed', website: '', prices: null };
 
 test('a folder becomes a piece with its own pictures; anything half-done or clashing is left out', () => {
-  assert.deepEqual(list.map((p) => p.slug), ['moonlit-kamal-studs', 'priced-later']);
+  assert.deepEqual(list.map((p) => p.slug), ['moonlit-kamal-studs', 'priced-later', 'seen-in-a-reel']);
+  assert.deepEqual(list.map((p) => p.pictures), ['ai', 'ai', 'reference']);
   assert.ok(D.design && D.price === null && !hasPrice(D) && D.availability === 'coming-soon');
   assert.equal(d.piece('priced-later').price, 899);
   assert.equal(photo.product(D.slug), '/designs/moonlit-kamal-studs/product.jpg');
@@ -108,4 +110,13 @@ test('new pictures in a design’s folder mean its files are made again', () => 
   const again = designs.list(new Set(site.products.map((p) => p.slug)));
   const d2 = index({ ...site, products: [...site.products, ...again] });
   assert.notEqual(stamp(it, d2, DEFAULTS), before);
+});
+
+test('screenshots kept for reference are not AI, and still never go out', () => {
+  const it = create({ id: 'r', date: '2026-12-10', time: '10:00', kind: 'post', formatId: 'macro', d, settings: DEFAULTS, params: { slug: 'seen-in-a-reel' } });
+  const spec = build(it, d, DEFAULTS);
+  assert.equal(spec.ai, false);
+  assert.equal(dummy(spec, {}), true);
+  const her = create({ id: 'h', date: '2026-12-10', time: '10:00', kind: 'reel', formatId: 'her', d, settings: DEFAULTS, params: { slug: 'seen-in-a-reel' } });
+  assert.equal(build(her, d, DEFAULTS).ai, true);
 });

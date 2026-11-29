@@ -36,7 +36,7 @@ const media = (src) => (isClip(src) ? clip(src) : image(src));
 const realOf = (d, slug) => d.real?.[slug] ?? [];
 /** A real piece cut out of its photo. */
 /** A design to be's own packshot, cut out, once it is. */
-const designCut = (d, slug) => { if (!d.piece(slug)?.design) return null; const c = d.cuts?.[photo.product(slug)]; return c && !c.why && c.sure ? c : null; };
+const designCut = (d, slug) => { if (!d.piece(slug)?.design || realOf(d, slug).length) return null; const c = d.cuts?.[photo.product(slug)]; return c && !c.why && c.sure ? c : null; };
 const cutOf = (d, slug) => realOf(d, slug).find((m) => m.cut)?.cut ?? designCut(d, slug);
 /** Clips, and photos that are more than a piece on a ground. */
 const picturesOf = (d, slug) => realOf(d, slug).filter((m) => m.clip || !m.cut);

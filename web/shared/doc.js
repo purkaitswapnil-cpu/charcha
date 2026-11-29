@@ -521,7 +521,8 @@ export const alts = (doc, d) => doc.scenes.map((sc) => {
   return ps.length === 1 ? `${ps[0].name}: ${ps[0].short}${hasPrice(ps[0]) ? ` ${inr(ps[0].price)}.` : ''}` : t;
 });
 /** Does it show a design to be? Their pictures are made by AI. */
-export const showsDesign = (doc, d) => shown(doc).some((s) => d.piece(s)?.design);
+/** Shows a design to be whose pictures are made up (AI), not reference screenshots. */
+export const showsDesign = (doc, d) => shown(doc).some((s) => d.piece(s)?.design && d.piece(s).pictures !== 'reference');
 export const usesModel = (doc) => doc.scenes.some((sc) => sc.layers.some((l) => l.type === 'piece' && l.look === 'her' && !l.hide) || sc.bg?.look === 'her');
 /** Pictures that are the owner's own files. */
 export const files = (doc) => doc.scenes.flatMap((sc) => [sc.bg?.src, ...sc.layers.map((l) => l.src)]).filter(Boolean);

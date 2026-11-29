@@ -82,7 +82,7 @@ window.reel = async (doc, bpm, job) => {
 const ownOf = async (slug) => {
   let c = data.real?.[slug]?.find((m) => m.cut)?.cut;
   // A design to be has no 3D model: its packshot, cut out, stands in.
-  if (!c && data.piece(slug)?.design) { const x = data.cuts?.[photo.product(slug)]; if (x && !x.why) c = x; }
+  if (!c && data.piece(slug)?.design && !data.real?.[slug]?.length) { const x = data.cuts?.[photo.product(slug)]; if (x && !x.why) c = x; }
   return c ? matteOf(c) : null;
 };
 /** A photo of a piece, real or from its 3D model. */

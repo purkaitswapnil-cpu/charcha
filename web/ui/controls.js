@@ -113,7 +113,7 @@ export const styleThumb = (id, { slug, tone, w = 104 } = {}) => thumb(() => buil
 
 /** All pieces; picking one hands back its name. */
 export function pieceGrid(value, on) {
-  return h('div', { class: 'pgrid' }, app.d.live.map((p) => h('button', { class: p.slug === value ? 'on' : '', title: priced(p), onclick: () => on(p.slug) }, h('img', { src: cover1(p.slug), alt: '', loading: 'lazy' }), h('span', {}, p.name), h('span', { class: 'soft' }, p.design ? 'Design' : inr(p.price)))));
+  return h('div', { class: 'pgrid' }, app.d.live.map((p) => h('button', { class: p.slug === value ? 'on' : '', title: priced(p), onclick: () => on(p.slug) }, h('img', { src: cover1(p.slug), alt: '', loading: 'lazy' }), h('span', {}, p.name), h('span', { class: 'soft' }, p.design ? (p.pictures === 'reference' ? 'Reference' : 'Design') : inr(p.price)))));
 }
 export const cover1 = (slug) => { const r = app.d.real?.[slug]?.[0]; return r ? (r.clip ? r.poster : r.cut?.png ?? r.src) : photo.thumb(slug); };
 
