@@ -1,5 +1,5 @@
 // Small controls the editor and the brand settings share: pop-ups, numbers, colours, fonts, pieces, pictures.
-import { inr, photo } from '/shared/data.js';
+import { inr, photo, priced } from '/shared/data.js';
 import { FONTS, PALETTE } from '/shared/doc.js';
 import { addFonts, ink } from '/engine/layers.js';
 import { build } from '/shared/formats.js';
@@ -113,7 +113,7 @@ export const styleThumb = (id, { slug, tone, w = 104 } = {}) => thumb(() => buil
 
 /** All pieces; picking one hands back its name. */
 export function pieceGrid(value, on) {
-  return h('div', { class: 'pgrid' }, app.d.live.map((p) => h('button', { class: p.slug === value ? 'on' : '', title: `${p.name}, ${inr(p.price)}`, onclick: () => on(p.slug) }, h('img', { src: cover1(p.slug), alt: '', loading: 'lazy' }), h('span', {}, p.name), h('span', { class: 'soft' }, inr(p.price)))));
+  return h('div', { class: 'pgrid' }, app.d.live.map((p) => h('button', { class: p.slug === value ? 'on' : '', title: priced(p), onclick: () => on(p.slug) }, h('img', { src: cover1(p.slug), alt: '', loading: 'lazy' }), h('span', {}, p.name), h('span', { class: 'soft' }, p.design ? 'Design' : inr(p.price)))));
 }
 export const cover1 = (slug) => { const r = app.d.real?.[slug]?.[0]; return r ? (r.clip ? r.poster : r.cut?.png ?? r.src) : photo.thumb(slug); };
 
@@ -138,7 +138,7 @@ export async function library(anchor, { slug = null, value = null, on, clips = t
   const mine = slug ? shots.filter((n) => n.startsWith(`${slug}-`)) : [];
   body.append(...[
     h('div', { class: 'row' }, btn('Upload', 'plus', () => file.click(), 'go'), slug ? btn('Shoot one', 'studio', () => shootFor(slug, take)) : null, file),
-    p ? group(p.name, [...mine.map(shot), ...(app.d.real?.[slug] ?? []), ...['detail', 'styled'].map((k) => `/w/images/products/${slug}/${k}.webp`), ...(p.worn ? [`/w/images/model/on-her/${slug}.webp`] : [])]) : null,
+    p ? group(p.name, [...mine.map(shot), ...(app.d.real?.[slug] ?? []), ...(p.design ? photo.all(slug) : [...['detail', 'styled'].map((k) => `/w/images/products/${slug}/${k}.webp`), ...(p.worn ? [`/w/images/model/on-her/${slug}.webp`] : [])])]) : null,
     group('My pictures', media, true),
     group('Studio', shots.filter((n) => !mine.includes(n)).map(shot)),
     group('Real', Object.entries(app.d.real ?? {}).filter(([s]) => s !== slug).flatMap(([, l]) => l)),

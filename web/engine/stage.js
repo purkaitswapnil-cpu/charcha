@@ -1,5 +1,5 @@
 // Runs in a hidden browser: draws finished pictures, and streams a reel's frames to the server.
-import { index } from '../shared/data.js';
+import { index, photo } from '../shared/data.js';
 import { loadFonts, matteOf } from './draw.js';
 import { FPS, addFonts, coverAt, forget, frame, hasClips, prepare, seek, still, timeline } from './layers.js';
 
@@ -79,7 +79,12 @@ window.reel = async (doc, bpm, job) => {
 };
 
 /** A real piece's cut-out, if it has one. */
-const ownOf = async (slug) => { const c = data.real?.[slug]?.find((m) => m.cut)?.cut; return c ? matteOf(c) : null; };
+const ownOf = async (slug) => {
+  let c = data.real?.[slug]?.find((m) => m.cut)?.cut;
+  // A design to be has no 3D model: its packshot, cut out, stands in.
+  if (!c && data.piece(slug)?.design) { const x = data.cuts?.[photo.product(slug)]; if (x && !x.why) c = x; }
+  return c ? matteOf(c) : null;
+};
 /** A photo of a piece, real or from its 3D model. */
 window.photoShoot = async (o) => {
   await load();

@@ -1,7 +1,7 @@
 // A post as data: pictures (scenes) made of layers. Formats make a document; from then on every part of it can be
 // changed. Pieces are referred to by slot, so a different piece in a slot changes its pictures, its 3D move, its name
 // and its price everywhere. Works in the browser and in Node.
-import { inr } from './data.js';
+import { hasPrice, inr, photo } from './data.js';
 import { dayMonthLong } from './dates.js';
 import { FXS, PIECE_FX, style as design } from './styles.js';
 
@@ -43,7 +43,7 @@ const TOKEN = /\{(\d+)\.(name|price|line|short|meaning|more|with)\}|\{(sum|count
 export function say(text, doc, d, layer = {}) {
   return String(text ?? '').replace(TOKEN, (_, i, key, all) => {
     const slots = (layer.slots ?? doc.slots.map((__, n) => n)).map((n) => d.piece(doc.slots[n])).filter(Boolean);
-    if (all === 'sum') return inr(slots.reduce((n, p) => n + p.price, 0));
+    if (all === 'sum') return slots.every(hasPrice) ? inr(slots.reduce((n, p) => n + p.price, 0)) : '';
     if (all === 'count') return String(slots.length);
     const p = d.piece(doc.slots[i]);
     return p ? FIELD[key](p) : '';
@@ -56,7 +56,8 @@ export function bind(text, slots, d) {
     const p = d.piece(slug);
     if (!p) return;
     for (const k of ['line', 'short', 'meaning', 'more', 'with']) { const v = FIELD[k](p); if (v && v.length > 5 && t === v) t = `{${i}.${k}}`; }
-    t = t.split(p.name).join(`{${i}.name}`).split(inr(p.price)).join(`{${i}.price}`);
+    t = t.split(p.name).join(`{${i}.name}`);
+    if (hasPrice(p)) t = t.split(inr(p.price)).join(`{${i}.price}`);
   });
   return t;
 }
@@ -456,7 +457,7 @@ export function swap(doc, i, slug, d, hook = () => null) {
       const mine = l.type !== 'piece' || l.slot === i;
       if (!mine) continue;
       if (l.src.startsWith(`/shots/${was.slug}-`)) again.push({ scene: sc.id, layer: l.id ?? null, src: l.src });
-      else if (l.src.startsWith('/w/images/products/')) l.src = l.src.replace(`/${was.slug}/`, `/${slug}/`);
+      else if (l.src.startsWith('/w/images/products/') || l.src.startsWith('/designs/')) { const k = ['product', 'detail', 'styled'].find((x) => photo[x](was.slug) === l.src) ?? (l.src.startsWith('/w/') ? l.src.split('/').pop().replace(/\.\w+$/, '') : 'product'); l.src = photo[k]?.(slug) ?? photo.product(slug); }
       else if (l.src.startsWith('/w/images/model/')) { const to = d.piece(slug); if (to?.ear || to?.worn) l.src = l.src.replace(was.slug, slug); else if (l.type === 'piece') { l.look = '3d'; l.move = 'sweep'; delete l.src; } } else if (l.type === 'piece') { l.look = '3d'; l.move = 'sweep'; delete l.src; }
     }
   }
@@ -517,8 +518,10 @@ export const words = (doc, d) => doc.scenes.flatMap((sc) => sc.layers.filter((l)
 export const alts = (doc, d) => doc.scenes.map((sc) => {
   const ps = [...new Set(sc.layers.filter((l) => l.type === 'piece' && !l.hide).map((l) => d.piece(doc.slots[l.slot])).filter(Boolean))];
   const t = sc.layers.filter((l) => !l.hide && l.type === 'text' && l.id !== 'logo').map((l) => say(l.text, doc, d, l)).filter(Boolean).join(' ');
-  return ps.length === 1 ? `${ps[0].name}: ${ps[0].short} ${inr(ps[0].price)}.` : t;
+  return ps.length === 1 ? `${ps[0].name}: ${ps[0].short}${hasPrice(ps[0]) ? ` ${inr(ps[0].price)}.` : ''}` : t;
 });
+/** Does it show a design to be? Their pictures are made by AI. */
+export const showsDesign = (doc, d) => shown(doc).some((s) => d.piece(s)?.design);
 export const usesModel = (doc) => doc.scenes.some((sc) => sc.layers.some((l) => l.type === 'piece' && l.look === 'her' && !l.hide) || sc.bg?.look === 'her');
 /** Pictures that are the owner's own files. */
 export const files = (doc) => doc.scenes.flatMap((sc) => [sc.bg?.src, ...sc.layers.map((l) => l.src)]).filter(Boolean);
@@ -528,8 +531,10 @@ export const files = (doc) => doc.scenes.flatMap((sc) => [sc.bg?.src, ...sc.laye
 const num = (v, lo, hi, def) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.min(hi, Math.max(lo, Number(v))) : def);
 const str = (v, max = 400) => String(v ?? '').slice(0, max);
 const one = (v, list, def) => (list.includes(v) ? v : def);
+/** A cut-out's edge. Older saves kept it in fx, which is also a picture's focus. */
+const edgeOf = (l) => one(l.edge ?? (typeof l.fx === 'string' ? l.fx : undefined), PIECE_FX, undefined);
 export const colour = (v, def = 'ink') => (typeof v === 'string' && (v in PALETTE || /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v)) ? v : def);
-const path = (v) => (typeof v === 'string' && /^\/(shots|real|media|cloth|w\/images)\/[\w./ -]+$/.test(v) && !v.includes('..') ? v : undefined);
+const path = (v) => (typeof v === 'string' && /^\/(shots|real|media|cloth|designs|w\/images)\/[\w./ -]+$/.test(v) && !v.includes('..') ? v : undefined);
 const pair = (v, lo, hi) => (Array.isArray(v) && v.length === 2 ? [num(v[0], lo, hi, 0), num(v[1], lo, hi, 0)] : undefined);
 const boxOf = (v) => (Array.isArray(v) && v.length === 4 ? v.map((x, i) => num(x, i < 2 ? -4000 : 1, 6000, i < 2 ? 0 : 100)) : [100, 100, 400, 300]);
 const edge = (v) => (typeof v === 'number' ? num(v, -4000, 6000, 0) : v && typeof v === 'object' && typeof v.of === 'string' ? { of: str(v.of, 40), gap: num(v.gap, -2000, 2000, 0) } : undefined);
@@ -554,11 +559,11 @@ function cleanLayer(l, slots) {
   const three = { shadow: num(l.shadow, 0, 1, undefined), pose, punch: l.punch ? true : undefined };
   const extra = {
     text: put({ text: str(l.text, 1200), ...words, fx: one(l.fx, FXS, undefined), plain: l.plain ? true : undefined }),
-    piece: put({ slot: slot ?? 0, ...pic, ...three, auto: l.auto ? true : undefined, full: one(l.full, ['above', 'below', 'right', 'tile'], undefined), tile: l.tile ? str(l.tile, 40) : undefined, scene: l.scene ? true : undefined, fx: one(l.fx, PIECE_FX, undefined) }),
+    piece: put({ slot: slot ?? 0, ...pic, ...three, auto: l.auto ? true : undefined, full: one(l.full, ['above', 'below', 'right', 'tile'], undefined), tile: l.tile ? str(l.tile, 40) : undefined, scene: l.scene ? true : undefined, edge: edgeOf(l) }),
     group: put({ slots: list ?? [], look: one(l.look, ['3d', 'cut'], '3d'), first: l.first ? true : undefined, gap: num(l.gap, 0, 4, undefined), ...three }),
     box: put({ slot, open: Boolean(l.open), ...three, ribbon: l.ribbon === undefined ? undefined : colour(l.ribbon, 'gold'), colour: l.colour === undefined ? undefined : colour(l.colour, 'forest'), name: l.name === undefined ? undefined : str(l.name, 24) }),
     card: put({ text: str(l.text, 400), look: one(l.look, ['2d', '3d'], '3d'), slot, write: l.write ? true : undefined, paper: l.paper === undefined ? undefined : colour(l.paper, 'white'), edge: l.edge === undefined ? undefined : colour(l.edge, 'gold'), ...three, font: font(l.font), weight: words.weight, italic: l.italic === false ? false : undefined, size: words.size, color: words.color }),
-    photo: put({ ...pic, shadow: three.shadow, fx: one(l.fx, PIECE_FX, undefined) }),
+    photo: put({ ...pic, shadow: three.shadow, edge: edgeOf(l) }),
     shape: put({ shape: one(l.shape, ['rect', 'ellipse', 'line'], 'rect'), fill: l.fill === 'none' ? 'none' : colour(l.fill, 'forest'), stroke: l.stroke === undefined ? undefined : colour(l.stroke), width: num(l.width, 0, 80, undefined), radius: num(l.radius, 0, 2000, undefined), glass: num(l.glass, 0, 80, undefined), plain: l.plain ? true : undefined }),
     list: put({ items: (Array.isArray(l.items) ? l.items : []).slice(0, 12).map((x) => str(x, 160)), row: num(l.row, 30, 500, 132), rule: l.rule === 'none' ? 'none' : l.rule === undefined ? undefined : colour(l.rule), ...words }),
     chat: put({ messages: (Array.isArray(l.messages) ? l.messages : []).slice(0, 14).map((m) => ({ me: Boolean(m?.me), text: str(m?.text, 240) })), mine: colour(l.mine, 'forest'), theirs: colour(l.theirs, 'white'), font: words.font, size: words.size }),

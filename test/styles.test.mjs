@@ -58,7 +58,9 @@ test('an effect is only for lettering that can carry it, and the owner’s own c
   assert.equal(dress(doc, { type: 'text', font: 'head', size: 150, fx: 'none' }).fx, 'none');
   assert.equal(dress(doc, { type: 'text', font: 'Arial', size: 150 }).fx, undefined);
   assert.equal(dress(doc, { type: 'text', id: 'logo', font: 'head', size: 34, track: 11 }).track, 11);
-  assert.equal(dress(doc, { type: 'piece', slot: 0 }).fx, 'glow');
+  assert.equal(dress(doc, { type: 'piece', slot: 0 }).edge, 'glow');
+  // A picture's focus is its own, not the style's edge.
+  assert.equal(dress(doc, { type: 'piece', slot: 0, fx: 0.3 }).fx, 0.3);
 });
 
 test('a post can keep the brand’s colours in any style', () => {
@@ -75,11 +77,15 @@ test('saving keeps a style and only what a style may hold', () => {
   doc.scenes[0].art = false;
   const t = doc.scenes[0].layers.find((l) => l.type === 'text' && l.id === 'title'), p = doc.scenes[0].layers.find((l) => l.type === 'piece');
   t.fx = 'neon';
-  p.fx = 'sticker';
+  p.edge = 'sticker';
+  p.fx = 0.25;
   const back = clean(JSON.parse(JSON.stringify(doc)), d, SIZES);
   assert.deepEqual([back.style.look, back.style.tone, back.style.seed, back.scenes[0].art], ['iso', 'brand', 44, false]);
   assert.equal(back.scenes[0].layers.find((l) => l.id === 'title').fx, 'neon');
-  assert.equal(back.scenes[0].layers.find((l) => l.id === p.id).fx, 'sticker');
+  assert.equal(back.scenes[0].layers.find((l) => l.id === p.id).edge, 'sticker');
+  assert.equal(back.scenes[0].layers.find((l) => l.id === p.id).fx, 0.25);
+  // Saved before edges had their own name.
+  assert.equal(clean({ ...doc, scenes: [{ ...doc.scenes[0], layers: [{ ...p, edge: undefined, fx: 'torn' }] }] }, d, SIZES).scenes[0].layers[0].edge, 'torn');
   const bad = clean({ ...doc, style: { look: 'javascript:', tone: 'x' }, scenes: [{ ...doc.scenes[0], layers: [{ ...t, fx: 'evil' }] }] }, d, SIZES);
   assert.deepEqual([bad.style.look, bad.style.tone, bad.scenes[0].layers[0].fx], [undefined, undefined, undefined]);
 });

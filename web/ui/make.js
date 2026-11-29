@@ -1,6 +1,6 @@
 // Make: choose the kind, the type, the style and the piece, or leave any of them to be suggested. Suggestions are drawn
 // here and kept only when one is taken.
-import { inr } from '/shared/data.js';
+import { priced } from '/shared/data.js';
 import { FORMATS, build, format } from '/shared/formats.js';
 import { STYLES, style } from '/shared/styles.js';
 import { FPS, frame, prepare, timeline } from '/engine/layers.js';
@@ -77,7 +77,7 @@ export function make(top) {
     h('button', { class: M.look === null ? 'on sug' : 'sug', onclick: () => set({ look: null }) }, h('span', { class: 'big' }, icon('spark')), h('span', {}, 'Suggest')),
     h('button', { class: M.look === 'brand' ? 'on' : '', onclick: () => set({ look: 'brand' }) }, sample('brand'), h('span', {}, 'Winniee')),
     STYLES.map((s) => h('button', { class: `${M.look === s.id ? 'on' : ''} ${skip.has(s.id) ? 'off' : ''}`, title: s.name, onclick: () => set({ look: s.id }) }, sample(s.id), h('span', {}, s.name))));
-  const pick = h('select', { style: 'width:220px', 'aria-label': 'Piece', onchange: (e) => set({ slug: e.target.value || null }) }, h('option', { value: '' }, 'Any piece'), app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === M.slug }, `${p.name}, ${inr(p.price)}`)));
+  const pick = h('select', { style: 'width:220px', 'aria-label': 'Piece', onchange: (e) => set({ slug: e.target.value || null }) }, h('option', { value: '' }, 'Any piece'), app.d.live.map((p) => h('option', { value: p.slug, selected: p.slug === M.slug }, priced(p))));
   const count = h('select', { style: 'width:72px', 'aria-label': 'How many', onchange: (e) => { M.n = Number(e.target.value); go.lastChild.textContent = `Make ${M.n}`; } }, [1, 2, 3, 4, 6, 8, 10, 12].map((n) => h('option', { value: n, selected: n === M.n }, n)));
   // Takes as many as asked for, puts them on the next free days and makes their files.
   const go = btn(`Make ${M.n}`, 'spark', (e) => tryIt(async () => {

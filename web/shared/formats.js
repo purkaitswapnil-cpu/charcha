@@ -1,10 +1,10 @@
 // Every kind of post Charcha can make. A format turns a few choices (which piece, who it's for)
 // into words, a caption and scenes to draw. Words come from the catalogue, the gift lines, the
 // hook bank and the lines below; nothing else. Works in the browser and in Node.
-import { hash, inr, noSize, pickBy } from './data.js';
+import { hasPrice, hash, inr, noSize, pickBy, priced } from './data.js';
 import { addDays, dayMonthLong, daysBetween, orderBy } from './dates.js';
 import { check } from './rules.js';
-import { alts, compile, say, shown, usesModel, words } from './doc.js';
+import { alts, compile, say, shown, showsDesign, usesModel, words } from './doc.js';
 
 export const SIZES = { post: [1080, 1350], story: [1080, 1920], reel: [1080, 1920], 'ad-square': [1080, 1080], 'ad-feed': [1080, 1350], 'ad-tall': [1080, 1920] };
 export const PILLARS = { find: 'Gift ideas', show: 'Pieces', help: 'Help', play: 'Play', hint: 'Hints', date: 'Dates' };
@@ -47,14 +47,13 @@ export function cta(ctx, closed = 'Follow for launch day.') {
 }
 const endScene = (ctx, text) => ({ scene: 'end', theme: 'forest', text: text ?? (ctx.settings.orders === 'open' ? (ctx.website ? 'Link in bio' : 'Message us the name') : 'Follow for launch day'), tagline: ctx.d.brand.tagline });
 
-const priced = (p) => `${p.name}, ${inr(p.price)}`;
 const recipientLabel = (d, id) => d.gifting.recipients.find((r) => r.id === id)?.label ?? '';
 const budgetMax = (d, id) => d.gifting.budgets.find((b) => b.id === id)?.max ?? null;
 const budgetLabel = (d, id) => (budgetMax(d, id) ? `Under ${inr(budgetMax(d, id))}` : '');
 const theme = (item, n = 0) => item.params.theme ?? THEMES[(hash(item.seedId ?? item.id) + n) % 3];
 const hookText = (item, d, fallback) => d.hooks.find((h) => h.id === item.params.hook)?.text ?? fallback;
 const meaning = (p) => (p.facts.meaning && !/paint/i.test(p.facts.meaning) ? p.facts.meaning : p.description[0].split(/(?<=\.)\s/)[0]);
-const pieceScene = (p, o = {}) => ({ scene: 'piece', slug: p.slug, text: p.name, sub: p.gift, price: inr(p.price), ...o });
+const pieceScene = (p, o = {}) => ({ scene: 'piece', slug: p.slug, text: p.name, sub: p.gift, price: hasPrice(p) ? inr(p.price) : '', ...o });
 
 /* ------------------------------ formats ------------------------------ */
 
@@ -103,7 +102,7 @@ add({
   start: (seed, d, ctx) => {
     const budget = pickBy(d.gifting.budgets.filter((b) => b.max), `${seed}b`).id;
     const max = budgetMax(d, budget);
-    const pool = [...d.live.filter((p) => p.price < max)].sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug));
+    const pool = [...d.forSale.filter((p) => p.price < max)].sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug));
     const slugs = [];
     for (const p of pool) if (slugs.length < 4 && !slugs.some((s) => d.piece(s).category === p.category)) slugs.push(p.slug);
     for (const p of pool) if (slugs.length < 4 && !slugs.includes(p.slug)) slugs.push(p.slug);
@@ -153,7 +152,7 @@ add({
     if (kind === 'story') return [{ scene: 'photo', slug: p.slug, photo: 'detail', text: t.title, sub: t.sub }];
     if (kind === 'reel') return [
       { scene: 'turn', slug: p.slug, cam: 'macro', text: t.title, beats: 6 },
-      { scene: 'turn', slug: p.slug, cam: 'sweep', sub: p.name, price: inr(p.price), beats: 6 },
+      { scene: 'turn', slug: p.slug, cam: 'sweep', sub: p.name, price: hasPrice(p) ? inr(p.price) : '', beats: 6 },
       { ...endScene(ctx), beats: 4 },
     ];
     return [{ scene: 'photo', slug: p.slug, photo: 'detail', text: t.title, swipe: true }, { scene: 'photo', slug: p.slug, photo: 'styled' }, pieceScene(p, { theme: theme(it) })];
@@ -210,7 +209,8 @@ add({
 add({
   id: 'guess', name: 'Guess the price', pillar: 'play', kinds: ['reel', 'story'],
   fields: [{ key: 'slug', type: 'piece' }],
-  start: (seed, d, ctx) => ({ slug: ctx.freshest(seed) }),
+  // Only a piece with a price can have it guessed.
+  start: (seed, d, ctx) => { const s = ctx.freshest(seed); return { slug: hasPrice(d.piece(s)) ? s : [...d.forSale].sort((a, b) => ctx.freshness(b.slug) - ctx.freshness(a.slug) || hash(seed + a.slug) - hash(seed + b.slug))[0].slug }; },
   texts: () => ({ title: 'Guess the price.' }),
   scenes: (it, t, d, ctx, kind) => {
     const p = d.piece(it.params.slug);
@@ -219,7 +219,7 @@ add({
   },
   sticker: (it, d) => {
     const p = d.piece(it.params.slug);
-    const others = [...new Set(d.products.map((x) => x.price))].filter((x) => x !== p.price).sort((a, b) => Math.abs(a - p.price) - Math.abs(b - p.price)).slice(0, 2);
+    const others = [...new Set(d.forSale.map((x) => x.price))].filter((x) => x !== p.price).sort((a, b) => Math.abs(a - p.price) - Math.abs(b - p.price)).slice(0, 2);
     return { type: 'Quiz', text: [p.price, ...others].sort((a, b) => a - b).map(inr).join('  ') };
   },
   caption: (it, t, d, ctx) => { const p = d.piece(it.params.slug); return lines(t.title, '', `${p.name}. ${p.short}`, '', 'Guess before it shows.', '', tags(CAT_TAG[p.category], '#GiftsForHer')); },
@@ -377,13 +377,13 @@ export function build(item, d, settings) {
   const doc = item.doc ?? compile({ kind: item.kind, size: SIZES[item.kind], scenes }, d);
   if (!item.doc && item.look) doc.style = { look: item.look, ...(item.tone === 'brand' ? { tone: 'brand' } : {}), ...(item.lookSeed ? { seed: item.lookSeed } : {}) };
   return {
-    kind: item.kind, size: SIZES[item.kind], format: f.id, texts, doc, caption, ai: usesModel(doc), slugs: shown(doc),
+    kind: item.kind, size: SIZES[item.kind], format: f.id, texts, doc, caption, ai: usesModel(doc) || showsDesign(doc, d), slugs: shown(doc),
     sticker: item.kind === 'story' && f.sticker ? f.sticker(item, d) : null, alt: alts(doc, d), words: words(doc, d),
   };
 }
 
 /** Gift finder picks that really are under the budget. */
-export const picksUnder = (d, recipient, occasion, budget) => { const max = budgetMax(d, budget) ?? Infinity; return d.picks(recipient, occasion, budget).filter((s) => d.piece(s).price < max); };
+export const picksUnder = (d, recipient, occasion, budget) => { const max = budgetMax(d, budget) ?? Infinity; return d.picks(recipient, occasion, budget).filter((s) => hasPrice(d.piece(s)) && d.piece(s).price < max); };
 
 /** Every word that will be drawn, for the rules. */
 export const drawnText = (spec) => spec.words;
@@ -394,8 +394,9 @@ export function problemsIn(spec, d, ctx) {
   const out = [...check(drawn, 'image', ctx), ...(spec.caption ? check(spec.caption, 'caption', ctx) : [])];
   for (const m of `${drawn}\n${spec.caption}`.matchAll(/under ₹([\d,]+)/gi)) {
     const n = Number(m[1].replace(/,/g, ''));
-    for (const p of spec.slugs.map(d.piece)) if (p && p.price >= n) out.push({ id: 'under', say: `${p.name} isn’t under ₹${m[1]}`, stop: true });
+    for (const p of spec.slugs.map(d.piece)) if (p && (!hasPrice(p) || p.price >= n)) out.push({ id: 'under', say: hasPrice(p) ? `${p.name} isn’t under ₹${m[1]}` : `${p.name} has no price yet`, stop: true });
   }
+  if (spec.format === 'guess') for (const p of spec.slugs.map(d.piece)) if (p && !hasPrice(p)) out.push({ id: 'guess', say: `${p.name} has no price to guess`, stop: true });
   return out.filter((p, i, a) => a.findIndex((x) => x.say === p.say) === i);
 }
 

@@ -174,7 +174,7 @@ function pieces() {
       ondragover: (e) => { e.preventDefault(); el.classList.add('drop'); }, ondragleave: () => el.classList.remove('drop'),
       ondrop: (e) => { e.preventDefault(); el.classList.remove('drop'); send(p.slug, [...e.dataTransfer.files]); } },
     h('img', { class: 'pic', src: list[0] ? (list[0].clip ? list[0].poster : list[0].cut?.png ?? list[0].src) : photo.thumb(p.slug), alt: p.name, loading: 'lazy' }),
-    h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: list.length ? 'chip ok' : 'chip' }, list.length ? `Real · ${list.length}` : 'Placeholder')),
+    h('div', { class: 'row' }, h('b', {}, p.name), h('span', { class: list.length ? 'chip ok' : 'chip' }, list.length ? `Real · ${list.length}` : p.design ? 'Design' : 'Placeholder')),
     list.length ? h('div', { class: 'own' }, list.map((m) => h('div', {}, h('img', { src: m.clip ? m.poster : m.src, alt: '' }), m.clip ? h('span', { class: 'k' }, icon('play')) : m.cut ? h('span', { class: 'k', title: 'Background off' }, icon('check')) : m.why ? h('span', { class: 'k no', title: WHY[m.why] ?? WHY.failed }, '!') : h('span', { class: 'k', title: 'Cutting out…' }, '…'), h('button', { 'aria-label': 'Delete', onclick: () => confirm('Delete it?') && tryIt(async () => { await post('real-delete', { slug: p.slug, src: m.src }); await reload(); }) }, icon('x'))))) : null,
     btn('Add photos or clips', 'make', () => pick.click()), pick);
     return el;

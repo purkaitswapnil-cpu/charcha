@@ -78,6 +78,8 @@ The pieces on the site now are placeholders, so reels use their 3D models. When 
 
 **Post now**, Autopilot and timed Telegram sends refuse anything with a placeholder, and anything with the model, who was photographed wearing placeholders.
 
+**Designs to be:** a piece you plan to make goes in `data/designs/<slug>/`: a `design.json` shaped like a site product (no price yet) and its pictures, `product.jpg` at least, then `detail.jpg`, `styled.jpg`, `her-1.jpg` and any others. It shows within a minute, marked **Design**, with those pictures. It has no price, so it never appears in Guess the price or "under ₹" posts. Anything with one is marked **AI label** and stays back like a placeholder. Designs never go on the site.
+
 ## What it won't let out
 
 Discounts, reviews, "handmade", "made in India", waterproof or skin claims, a web address on Instagram before you have a domain, shopping words while orders are closed, "under ₹699" beside a piece that isn't, more than five hashtags. Anything with the model in it is marked **AI label**: switch the label on when you post it by hand.

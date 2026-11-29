@@ -105,7 +105,7 @@ function piecePart(E, api, l, set) {
     tile(null, cover1(slug), 'Cut-out', () => go({ look: 'cut', move: MOVE2[l.move] ? l.move : 'drift' }), l.look === 'cut'),
     real.length ? null : tile(null, photo.detail(slug), 'Close-up', () => go({ look: 'detail', move: MOVE2[l.move] ? l.move : 'zoom' }), l.look === 'detail'),
     real.length ? null : tile(null, photo.styled(slug), 'Styled', () => go({ look: 'styled', move: MOVE2[l.move] ? l.move : 'zoom' }), l.look === 'styled'),
-    p?.ear || p?.worn ? tile(null, `/w/images/model/on-her/${slug}-480.webp`, 'On her', () => go({ look: 'her', move: 'drift' }), l.look === 'her') : null,
+    p?.ear || p?.worn || photo.hers(slug).length ? tile(null, p?.design ? photo.hers(slug)[0] : `/w/images/model/on-her/${slug}-480.webp`, 'On her', () => go({ look: 'her', move: 'drift' }), l.look === 'her') : null,
     ...real.map((m) => tile(null, m.poster ?? m.src, m.clip ? 'Clip' : 'Real', () => go({ look: 'real', src: m.src, move: 'zoom' }), l.look === 'real' && l.src === m.src)),
   ].filter(Boolean));
   // The studio's own photos of this piece.
@@ -141,7 +141,7 @@ function ground(E, api, l, set, src) {
 const ROUND = { none: 'Plain', sticker: 'Sticker', hard: 'Hard shadow', glow: 'Glow', ghost: 'Ghost', torn: 'Torn', line: 'Outline', soft: 'Soft' };
 /** For a product with nothing behind it: its shadow, and how clear its clear parts are. */
 const bareTune = (l, set, c) => [
-  choose('Edge', [['', 'As the style'], ...PIECE_FX.filter((k) => k !== 'soft').map((k) => [k, ROUND[k]])], l.fx ?? '', (v) => set({ fx: v || undefined })),
+  choose('Edge', [['', 'As the style'], ...PIECE_FX.filter((k) => k !== 'soft').map((k) => [k, ROUND[k]])], l.edge ?? '', (v) => set({ edge: v || undefined })),
   num('Shadow', l.shadow ?? 0.24, { min: 0, max: 0.48, step: 0.02, def: 0.24 }, (v, done) => set({ shadow: v === 0.24 ? undefined : v }, done, { quiet: true })),
   c?.kind === 'photo' && c.sheet === 'white' ? num('Clear', l.glass ?? 0, { min: 0, max: 1, step: 0.05, def: 0 }, (v, done) => set({ glass: v || undefined }, done, { quiet: true })) : null,
 ].filter(Boolean);
@@ -321,7 +321,7 @@ function ideaPart(E, api) {
       return h('label', { class: 'f' }, { recipient: 'For', occasion: 'Occasion', budget: 'Budget' }[x.type], opt(list.map((o) => [o.id, o.label]), v, (n) => {
         const p = { ...it.params, [x.key]: n };
         if ('recipient' in p) p.slugs = picksUnder(d, p.recipient, p.occasion, p.budget).slice(0, 3);
-        else if (x.type === 'budget') { const max = d.gifting.budgets.find((b) => b.id === n)?.max ?? Infinity; p.slugs = d.live.filter((q) => q.price < max).sort((a, b) => b.price - a.price).filter((q, i, a) => a.findIndex((z) => z.category === q.category) === i).slice(0, 4).map((q) => q.slug); }
+        else if (x.type === 'budget') { const max = d.gifting.budgets.find((b) => b.id === n)?.max ?? Infinity; p.slugs = d.forSale.filter((q) => q.price < max).sort((a, b) => b.price - a.price).filter((q, i, a) => a.findIndex((z) => z.category === q.category) === i).slice(0, 4).map((q) => q.slug); }
         remake(p);
       }));
     }

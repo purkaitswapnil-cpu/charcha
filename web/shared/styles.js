@@ -137,7 +137,7 @@ export function dress(doc, l) {
     }
     return out;
   }
-  if (l.type === 'piece' && l.fx === undefined && s.piece) return { ...l, fx: s.piece.type };
+  if (l.type === 'piece' && l.edge === undefined && s.piece) return { ...l, edge: s.piece.type };
   return l;
 }
 

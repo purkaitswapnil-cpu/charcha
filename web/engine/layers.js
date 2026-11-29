@@ -35,7 +35,9 @@ const isClip = (src) => /\.(mp4|webm)$/i.test(src ?? '');
 const media = (src) => (isClip(src) ? clip(src) : image(src));
 const realOf = (d, slug) => d.real?.[slug] ?? [];
 /** A real piece cut out of its photo. */
-const cutOf = (d, slug) => realOf(d, slug).find((m) => m.cut)?.cut ?? null;
+/** A design to be's own packshot, cut out, once it is. */
+const designCut = (d, slug) => { if (!d.piece(slug)?.design) return null; const c = d.cuts?.[photo.product(slug)]; return c && !c.why && c.sure ? c : null; };
+const cutOf = (d, slug) => realOf(d, slug).find((m) => m.cut)?.cut ?? designCut(d, slug);
 /** Clips, and photos that are more than a piece on a ground. */
 const picturesOf = (d, slug) => realOf(d, slug).filter((m) => m.clip || !m.cut);
 
@@ -44,7 +46,7 @@ export function lookOf(l, slug, d, three) {
   const real = realOf(d, slug), own = cutOf(d, slug);
   if (l.look === 'file') return l.src ? 'file' : 'cut';
   if (l.look === 'real') return real.length ? 'real' : 'styled';
-  if (l.look === 'her') return d.piece(slug)?.ear || d.piece(slug)?.worn ? 'her' : 'styled';
+  if (l.look === 'her') return d.piece(slug)?.ear || d.piece(slug)?.worn || photo.hers(slug).length ? 'her' : 'styled';
   if (l.look === '3d') {
     if (l.auto && picturesOf(d, slug).length) return 'real';
     if (three && (own || (!real.length && three.has(slug)))) return '3d';
@@ -135,7 +137,7 @@ export async function prepare(doc, sc, d) {
     if (l.look === 'detail') jobs.push(want(`m:${photo.detail(slug)}`, () => image(photo.detail(slug))));
     if (l.look === 'styled' || l.look === 'real') jobs.push(want(`m:${photo.styled(slug)}`, () => image(photo.styled(slug))));
     if (!real.length && l.ground !== 'keep' && l.type === 'piece') { const src = pictureOf(l, slug, d, lookOf(l, slug, d, null)); if (src) jobs.push(wantCut(src, d)); }
-    if (l.look === 'her' && (p.ear || p.worn)) jobs.push(want(`h:${slug}`, () => her(p)));
+    if (l.look === 'her' && (p.ear || p.worn || photo.hers(slug).length)) jobs.push(want(`h:${slug}`, () => her(p)));
   };
   for (const l of sc.layers) {
     if (l.src) jobs.push(want(`m:${l.src}`, () => media(l.src)));
@@ -391,9 +393,9 @@ const filterOf = (l) => [l.bright !== undefined && `brightness(${l.bright})`, l.
 
 /** What a style puts round a cut-out, in colours. */
 function fxOf(l, e) {
-  if (!l.fx || l.fx === 'none') return null;
+  if (!l.edge || l.edge === 'none') return null;
   const C = e.art?.C ?? { ink: '#302d28', paper: '#fffdf8', a: '#173d35', c: '#d6a39a' }, p = e.art?.s.piece ?? {};
-  return { type: l.fx, color: C[p.tone] ?? (l.fx === 'glow' ? C.c ?? C.a : l.fx === 'hard' || l.fx === 'line' ? C.ink : '#ffffff'), a: C.a, c: C.c, lift: p.lift, t: e.still ? 0.3 : e.t, seed: e.art?.seed ?? 1, dark: e.art?.s.dark };
+  return { type: l.edge, color: C[p.tone] ?? (l.edge === 'glow' ? C.c ?? C.a : l.edge === 'hard' || l.edge === 'line' ? C.ink : '#ffffff'), a: C.a, c: C.c, lift: p.lift, t: e.still ? 0.3 : e.t, seed: e.art?.seed ?? 1, dark: e.art?.s.dark };
 }
 /** A cut-out in a box, with its own place and movement. */
 function laid(g, m, l, r, e, { p, kick = 0, move = 'zoom' }) {

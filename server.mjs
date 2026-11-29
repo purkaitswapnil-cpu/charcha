@@ -21,6 +21,7 @@ import * as media from './lib/media.mjs';
 import * as nobg from './lib/nobg.mjs';
 import * as engine from './lib/mask.mjs';
 import * as drive from './lib/drive.mjs';
+import * as toBe from './lib/designs.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -36,7 +37,9 @@ if (!first.data) {
   console.error(`Charcha can’t find the Winniee site at ${WINNIEE}. Set WINNIEE_DIR in .env.`);
   process.exit(1);
 }
-const withReal = (data) => index({ ...data, real: real.list(), fonts: media.fonts(), look: load('settings', {}).look ?? {} });
+// The site's pieces, then the owner's designs to be.
+let site = first.data, designSig = toBe.signature();
+const withReal = (data) => index({ ...data, products: [...data.products, ...toBe.list(new Set(data.products.map((p) => p.slug)))], real: real.list(), fonts: media.fonts(), look: load('settings', {}).look ?? {} });
 let d = withReal(first.data);
 let prices = knownPrices(d);
 let items = load('plan', []);
@@ -162,8 +165,18 @@ async function publish(id) {
 }
 
 const LATE = 180;
+/** New or changed designs to be, picked up without a restart. */
+function designsNow() {
+  const sig = toBe.signature();
+  if (sig === designSig) return;
+  designSig = sig;
+  d = withReal(site);
+  prices = knownPrices(d);
+  tell({ type: 'state' });
+}
 /** Every minute: publish (autopilot) or send to the phone what is due. Anything over three hours late waits for the owner. */
 async function tick() {
+  designsNow();
   const s = settings();
   if (s.paused || s.mode === 'plan') return;
   for (const it of items) {
@@ -210,7 +223,10 @@ async function clearShot(o) {
   const m = await render.photoMatte({ slug: o.slug, w: o.w, h: o.h, elevation: o.elevation, azimuth: o.azimuth, light: o.light, zoom: o.zoom, close: o.close, px: o.px });
   return { m, png: await nobg.flatten(borrow('sharp'), m) };
 }
+/** A design to be is photographed from its own packshot, cut out first. */
+const readyToShoot = async (slug) => { if (d.piece(slug)?.design) { const c = await cutNow(photo.product(slug)); if (c.why) throw new Error('Its picture couldn’t be cut out'); } };
 async function takeShot(o) {
+  await readyToShoot(o.slug);
   let jpg;
   if (o.backdrop === 'none') {
     // Kept on plain paper too, for the shelf; what is used is its cut-out.
@@ -241,7 +257,7 @@ const hookFor = (t, from, to) => bankLine(d.hooks, t, from, to, (x) => !stops(ch
 
 const API = {
   'GET state': () => state(),
-  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), real: d.real, fonts: d.fonts, look: d.look, cuts: cutsNow() }),
+  'GET winniee': () => ({ ...first.data, ...load('winniee', first.data), products: d.products, real: d.real, fonts: d.fonts, look: d.look, cuts: cutsNow() }),
   // A picture with nothing behind it: made the first time it's wanted.
   'GET cut': async (q) => {
     if (!nobg.fileOf(q.src)) return { src: q.src, why: 'not' };
@@ -249,7 +265,7 @@ const API = {
   },
   'POST sync': async () => {
     const r = await sync();
-    if (r.data) { d = withReal(r.data); prices = knownPrices(d); }
+    if (r.data) { site = r.data; d = withReal(r.data); prices = knownPrices(d); }
     tell({ type: 'state' });
     return { fresh: r.fresh, error: r.error };
   },
@@ -401,7 +417,7 @@ const API = {
   'POST phone-close': () => { phone.closeHandoff(); return {}; },
   'POST reply': (b) => reply(b.text, { d, settings: settings(), channel: b.channel }),
   'POST ads': (b) => ({
-    campaigns: ads.campaigns({ d, now: today(), focus: b.focus ?? {}, day: d.days.find((x) => x.date >= today() && daysBetween(today(), x.date) <= 45) }).map((c) => ({ ...c, ads: c.ads.map((a) => ({ ...a, ai: ads.adAi(a, adDocs()), keys: Object.fromEntries(ads.AD_SIZES.map(([, z]) => [z, ads.adKey(a, z)])), problems: ads.adProblems(a, ctxNow()) })) })), docs: adDocs(),
+    campaigns: ads.campaigns({ d, now: today(), focus: b.focus ?? {}, day: d.days.find((x) => x.date >= today() && daysBetween(today(), x.date) <= 45) }).map((c) => ({ ...c, ads: c.ads.map((a) => ({ ...a, ai: ads.adAi(a, adDocs(), d), keys: Object.fromEntries(ads.AD_SIZES.map(([, z]) => [z, ads.adKey(a, z)])), problems: ads.adProblems(a, ctxNow()) })) })), docs: adDocs(),
     before: ads.beforeSpending(settings(), d), library: ads.LIBRARY,
   }),
   'POST ad-doc': (b) => {
@@ -428,6 +444,7 @@ const API = {
   'POST shoot': async (b) => {
     if (!d.piece(b.slug)) throw new Error('Which piece?');
     const o = shootOf(b);
+    await readyToShoot(o.slug);
     if (b.draft && o.backdrop === 'none') return { image: `data:image/png;base64,${(await clearShot({ ...o, px: 620 })).png.toString('base64')}` };
     if (b.draft) return { image: `data:image/jpeg;base64,${(await render.photoShoot({ ...o, w: o.w / 2, h: o.h / 2, ss: 1, draft: true })).toString('base64')}` };
     const name = await takeShot(o);
@@ -504,7 +521,7 @@ const API = {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/designs/', toBe.DESIGNS], ['/', WEB],
 ];
 async function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);

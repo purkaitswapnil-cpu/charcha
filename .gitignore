@@ -11,3 +11,4 @@ data/models/
 node_modules/
 *.log
 *.tmp
+data/designs/
