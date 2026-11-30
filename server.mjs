@@ -1,4 +1,5 @@
-// Charcha's server: this laptop only. Serves the app, keeps the plan, makes files, publishes when asked.
+// Charcha's server: on this laptop it serves the app, keeps the plan, makes files and publishes when asked.
+// Online (CHARCHA_ONLINE=1, lib/online.mjs) it only shows what the laptop made, behind the owner's password.
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -22,6 +23,8 @@ import * as nobg from './lib/nobg.mjs';
 import * as engine from './lib/mask.mjs';
 import * as drive from './lib/drive.mjs';
 import * as toBe from './lib/designs.mjs';
+import * as newDesigns from './lib/newdesigns.mjs';
+import * as online from './lib/online.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -67,7 +70,7 @@ const view = (it, s) => {
 function state() {
   const s = settings();
   return {
-    today: today(), now: minutesNow(), settings: s, items: items.map((it) => view(it, s)),
+    online: online.ON, today: today(), now: minutesNow(), settings: s, items: items.map((it) => view(it, s)),
     brand: d.brand, days: d.days.filter((x) => x.date >= today()).slice(0, 4),
     on: {
       winniee: hasWinniee(), draw: Boolean(borrow('playwright')), video: Boolean(ffmpeg()), music: Boolean(soundfont()),
@@ -261,6 +264,8 @@ const API = {
   // A picture with nothing behind it: made the first time it's wanted.
   'GET cut': async (q) => {
     if (!nobg.fileOf(q.src)) return { src: q.src, why: 'not' };
+    // Online, only what was cut on the laptop.
+    if (online.ON) return cutsNow()[q.src] ?? { src: q.src, why: 'not' };
     return cutNow(q.src);
   },
   'POST sync': async () => {
@@ -459,6 +464,7 @@ const API = {
     return { src: `/shots/${await takeShot(shootOf({ ...how, slug: b.slug }))}` };
   },
   'GET designs': () => designs(),
+  'GET new-designs': () => newDesigns.list(),
   'POST design-save': (b) => {
     const doc = clean(b.doc, d, SIZES);
     if (!doc) throw new Error('Couldn’t read that post');
@@ -521,13 +527,13 @@ const API = {
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/designs/', toBe.DESIGNS], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/designs/', toBe.DESIGNS], ['/new/', newDesigns.NEW], ['/', WEB],
 ];
 async function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);
   // A cloth's picture is made the first time it's wanted.
   const c = p.match(/^\/cloth\/(\w+)\.jpg$/)?.[1];
-  if (c && render.CLOTHS.includes(c) && !fs.existsSync(path.join(media.CLOTH, `${c}.jpg`))) {
+  if (c && !online.ON && render.CLOTHS.includes(c) && !fs.existsSync(path.join(media.CLOTH, `${c}.jpg`))) {
     const jpg = await render.cloth(c).catch((e) => { console.error('[cloth]', e.message); return null; });
     if (jpg) { fs.mkdirSync(media.CLOTH, { recursive: true }); fs.writeFileSync(path.join(media.CLOTH, `${c}.jpg`), jpg); }
   }
@@ -587,13 +593,18 @@ async function takeFile(url, req, res) {
   }
 }
 
-const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`]);
+const HOSTS = new Set([`localhost:${PORT}`, `127.0.0.1:${PORT}`, ...(online.ON && online.HOST ? [online.HOST] : [])]);
 const server = http.createServer(async (req, res) => {
   // Only this laptop's own browser: no other site may call in.
   if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end();
   const from = req.headers.origin;
   if (req.method !== 'GET' && req.method !== 'HEAD' && from && !HOSTS.has(from.replace(/^https?:\/\//, ''))) return void res.writeHead(403).end();
   const url = new URL(req.url, `http://localhost:${PORT}`);
+  // Online: signed in, and looking only.
+  if (online.ON) {
+    if (await online.gate(req, res, url)) return;
+    if (req.method !== 'GET' && req.method !== 'HEAD') return void res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"The online copy is for looking. Make and change things on the laptop."}');
+  }
   if (req.method === 'POST' && url.pathname.startsWith('/_frames/')) return render.takeFrame(url.pathname.slice(9), req, res);
   if (url.pathname === '/api/events') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
@@ -603,7 +614,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
   // Google, saying yes or no.
-  if (url.pathname === '/google') {
+  if (url.pathname === '/google' && !online.ON) {
     const said = await drive.finish(Object.fromEntries(url.searchParams)).then(() => 'Connected. You can close this.', (e) => e.message);
     tell({ type: 'state' });
     const esc = String(said).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
@@ -651,6 +662,7 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Charcha: http://localhost:${PORT}${first.error ? `  (Winniee data from ${d.at.slice(0, 10)}: ${first.error})` : ''}`);
   openBrowser();
 });
-setTimeout(() => readyCuts().catch((e) => console.error('[cut-outs]', e.message)), 4000).unref();
-const timer = setInterval(() => tick().catch((e) => console.error('[tick]', e.message)), 60000);
+// Online nothing is cut, made, published or sent: the laptop does that.
+if (!online.ON) setTimeout(() => readyCuts().catch((e) => console.error('[cut-outs]', e.message)), 4000).unref();
+const timer = online.ON ? null : setInterval(() => tick().catch((e) => console.error('[tick]', e.message)), 60000);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { clearInterval(timer); phone.closeHandoff(); engine.close(); await render.closeBrowser(); process.exit(0); });

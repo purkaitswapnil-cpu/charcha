@@ -80,6 +80,14 @@ The pieces on the site now are placeholders, so reels use their 3D models. When 
 
 **Designs to be:** a piece you plan to make goes in `data/designs/<slug>/`: a `design.json` shaped like a site product (no price yet) and its pictures, `product.jpg` at least, then `detail.jpg`, `styled.jpg`, `her-1.jpg` and any others. It shows within a minute, marked **Design**, with those pictures. It has no price, so it never appears in Guess the price or "under ₹" posts. Anything with one is marked **AI label** and stays back like a placeholder. Screenshots kept for reference instead: add `"pictures": "reference"` to design.json; it's marked **Reference**, with no AI label, and still stays back. Designs never go on the site.
 
+## New designs
+
+**Designs** shows the batches of new design photos from `~/personal/winniee/designs`. Bring in new batches with `node lib/newdesigns.mjs`.
+
+## Online
+
+A copy to look at from the phone: https://charcha.129-225-106-30.sslip.io, behind your password. It shows what the laptop made (posts, reels, pieces, new designs); making and changing stay on the laptop. Refresh it with `bash ~/personal/tools/deploy-charcha.sh`; `deploy-charcha.sh link` gives a one-time link to set or reset the password.
+
 ## What it won't let out
 
 Discounts, reviews, "handmade", "made in India", waterproof or skin claims, a web address on Instagram before you have a domain, shopping words while orders are closed, "under ₹699" beside a piece that isn't, more than five hashtags. Anything with the model in it is marked **AI label**: switch the label on when you post it by hand.

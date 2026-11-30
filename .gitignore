@@ -12,3 +12,5 @@ node_modules/
 *.log
 *.tmp
 data/designs/
+data/new/
+data/setup-code
