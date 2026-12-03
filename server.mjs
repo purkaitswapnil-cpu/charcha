@@ -519,7 +519,7 @@ const API = {
     for (const it of items.filter((x) => x.made && render.isMade(x, d, settings()))) if (await toDrive(it)) { n++; tell({ type: 'drive', n }); }
     return { kept: n };
   },
-  'GET account': async () => (await ig.account().catch((e) => ({ error: e.message }))) ?? {},
+  'GET account': async () => (online.ON ? {} : (await ig.account().catch((e) => ({ error: e.message }))) ?? {}),
 };
 
 /* ------------------------------ http ------------------------------ */
