@@ -82,11 +82,11 @@ The pieces on the site now are placeholders, so reels use their 3D models. When 
 
 ## New designs
 
-**Designs** shows the batches of new design photos from `~/personal/winniee/designs`. Bring in new batches with `node lib/newdesigns.mjs`.
+**Designs** shows the batches of new design photos from `~/personal/Winniee/Business/designs`. Bring in new batches with `node lib/newdesigns.mjs`.
 
 ## Online
 
-A copy to look at from the phone: https://charcha.129-225-106-30.sslip.io, behind your password. It shows what the laptop made (posts, reels, pieces, new designs); making and changing stay on the laptop. Refresh it with `bash ~/personal/tools/deploy-charcha.sh`; `deploy-charcha.sh link` gives a one-time link to set or reset the password.
+A copy to look at from the phone: https://charcha.129-225-106-30.sslip.io, behind your password. It shows what the laptop made (posts, reels, pieces, new designs); making and changing stay on the laptop. Refresh it with `bash ~/personal/Tools/deploy-charcha.sh`; `deploy-charcha.sh link` gives a one-time link to set or reset the password.
 
 ## What it won't let out
 
