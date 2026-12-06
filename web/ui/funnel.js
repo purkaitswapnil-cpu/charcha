@@ -44,7 +44,7 @@ function stages() {
   const setAim = (s, v) => { f.mixes[f.mix][s] = Math.max(0, Math.min(100, Math.round(Number(v) || 0))); keep(); };
   return h('section', {},
     h('div', { class: 'row', style: 'margin-bottom:12px' },
-      seg(Object.entries(f.mixes).map(([k, m]) => [k, m.name]), f.mix, (v) => { if (ro()) return; f.mix = v; keep(); }),
+      seg(Object.entries(f.mixes).map(([k, m]) => [k, m.name]), f.mix, (v) => { f.mix = v; if (ro()) app.draw(); else keep(); }),
       h('span', { style: 'flex:1' }),
       h('label', { class: 'row soft' }, 'Plan by this mix', toggle(f.planByMix, (v) => { if (ro()) return; f.planByMix = v; keep(); }, 'Plan by this mix'))),
     h('div', { class: 'fmixes' },

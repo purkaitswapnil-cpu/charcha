@@ -29,7 +29,8 @@ header.top h1 { margin-right: auto; }
 .btn.ic { width: 40px; padding: 0; }
 .btn.warn { color: var(--red); }
 .seg { display: inline-flex; background: #e9e3d3; border-radius: 999px; padding: 3px; }
-.seg button { height: 34px; padding: 0 14px; border-radius: 999px; color: var(--soft); white-space: nowrap; }
+.seg button { height: 34px; padding: 0 14px; border-radius: 999px; color: #4f4a42; white-space: nowrap; }
+.seg button:not(.on):hover { background: rgba(255, 253, 248, 0.55); color: var(--ink); }
 .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px rgba(48, 45, 40, 0.14); }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--sage); font-size: 12.5px; color: var(--ink); white-space: nowrap; }
 .chip.ok { background: #d9e6dc; color: #1b4a3c; }
