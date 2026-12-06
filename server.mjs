@@ -27,7 +27,8 @@ import * as newDesigns from './lib/newdesigns.mjs';
 import * as online from './lib/online.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
-import { bankLine, clean, colour, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
+import { bankLine, clean, colour, compile, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
+import { KIND_OF, cleanFunnel, formatFor, specFor, suggestPieces, weightsFor } from './web/shared/funnel.js';
 import { index, knownPrices } from './web/shared/data.js';
 import { addDays, daysBetween, minutesNow, toMinutes, today } from './web/shared/dates.js';
 import { SIZES, build, create, format } from './web/shared/formats.js';
@@ -51,6 +52,8 @@ const settings = () => {
   return { ...s, perWeek: { ...DEFAULTS.perWeek, ...s.perWeek }, times: { ...DEFAULTS.times, ...s.times }, styles: { ...DEFAULTS.styles, ...s.styles }, designs: { ...DEFAULTS.designs, ...s.designs } };
 };
 const keep = () => save('plan', items.sort((a, b) => a.date.localeCompare(b.date) || toMinutes(a.time) - toMinutes(b.time) || a.id.localeCompare(b.id)));
+/** The owner's funnel, or the starting point if it was never saved. */
+const funnel = () => cleanFunnel(load('funnel', null));
 const find = (id) => {
   const it = items.find((x) => x.id === id);
   if (!it) throw Object.assign(new Error('Not found'), { status: 404 });
@@ -287,7 +290,8 @@ const API = {
   },
   'POST fill': (b) => {
     const from = b.from && b.from > today() ? b.from : today();
-    const made = fill({ from, days: Math.min(62, Number(b.days) || 30), existing: items, d, settings: settings(), now: { date: today(), minutes: minutesNow() } });
+    const fu = funnel();
+    const made = fill({ from, days: Math.min(62, Number(b.days) || 30), existing: items, d, settings: settings(), now: { date: today(), minutes: minutesNow() }, ...(fu.planByMix ? { weights: weightsFor(fu.mixes[fu.mix]) } : {}) });
     items.push(...made);
     keep();
     tell({ type: 'state' });
@@ -373,6 +377,37 @@ const API = {
     if (!f?.kinds.includes(b.kind)) throw new Error('That format can’t be that kind of post');
     const it = create({ id: id(b.kind), date, time: b.time ?? s.times[b.kind], kind: b.kind, formatId: b.format, d, settings: s, params: b.params ?? {}, pick: { date, day: d.days.find((x) => x.date >= date) } });
     if (design(b.look)) { it.look = b.look; if (b.tone === 'brand') it.tone = 'brand'; }
+    items.push(it);
+    keep();
+    tell({ type: 'state' });
+    return view(it, s);
+  },
+  // The marketing funnel: stages, the mix, the plays (recipes for posts), keywords, profile and paid.
+  'GET funnel': () => funnel(),
+  'POST funnel': (b) => {
+    const f = cleanFunnel(b.funnel);
+    save('funnel', f);
+    tell({ type: 'funnel' });
+    return f;
+  },
+  'POST funnel-reset': () => { save('funnel', null); tell({ type: 'funnel' }); return funnel(); },
+  // A play made into a post in the plan, with the pieces chosen, then opened in the editor.
+  'POST funnel-make': (b) => {
+    const play = funnel().plays.find((x) => x.id === b.play);
+    if (!play) throw Object.assign(new Error('Not found'), { status: 404 });
+    if (play.needs?.some((n) => n === 'filmed' || n === 'layout' || n === 'buyer')) throw new Error('This one can’t be made in Charcha yet');
+    const s = settings(), kind = KIND_OF[play.kind] ?? 'post', formatId = formatFor(play);
+    const slugs = (Array.isArray(b.slugs) ? b.slugs : []).filter((x) => d.piece(x)).slice(0, 4);
+    const pieces = slugs.length >= play.pieces ? slugs : [...slugs, ...suggestPieces(play, d, Number(b.seed) || 0).filter((x) => !slugs.includes(x))].slice(0, play.pieces);
+    let date = /^\d{4}-\d\d-\d\d$/.test(b.date ?? '') && b.date >= today() ? b.date : today();
+    if (b.next) while (items.some((q) => q.date === date && q.kind === kind && q.status !== 'skipped')) date = addDays(date, 1);
+    let n = 1;
+    while (items.some((q) => q.id === `${date}-${kind}-${n}`)) n++;
+    const spec = specFor(play, pieces, d, { orders: s.orders, today: date, seed: Number(b.seed) || 0 });
+    const doc = clean(compile({ kind, size: SIZES[kind], scenes: spec.scenes }, d), d, SIZES);
+    if (!doc) throw new Error('Couldn’t draw that play');
+    const it = create({ id: `${date}-${kind}-${n}`, date, time: b.time ?? s.times[kind], kind, formatId, d, settings: s, pick: { date, day: d.days.find((q) => q.date >= date) } });
+    Object.assign(it, { texts: {}, doc, caption: spec.caption || null, funnel: { stage: play.stage, play: play.id } });
     items.push(it);
     keep();
     tell({ type: 'state' });

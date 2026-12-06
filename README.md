@@ -20,6 +20,7 @@ New account first: **Month → Profile → Make the first nine**, and copy the b
 | Today | What goes out this week |
 | Gallery | Everything already made: play it, swipe it, save it |
 | Month | Five weeks, drag to move; Profile shows your Instagram grid before it exists |
+| Funnel | The marketing plan by stage, the posts for each (plays), comment words, profile, ads, and what Instagram research found |
 | Make | One post, reel or story from scratch, or from one of your own designs |
 | Studio | New photos of any piece from its 3D model (the first one takes about 15 seconds) |
 | Pieces | Drop real photos or clips on a piece. Until then it's a 3D placeholder |
@@ -28,6 +29,24 @@ New account first: **Month → Profile → Make the first nine**, and copy the b
 | Setup | Orders open or closed, brand fonts and colours, how often to post, what's connected |
 
 Switch **Setup → Orders** to Open on the day ordering starts: until then nothing says "shop".
+
+## Funnel
+
+Four stages: **Get seen** (top), **Help him choose** (middle), **Get the order** (bottom), **After the order**. Everything on the screen is yours to change, and it is kept in `data/funnel.json`.
+
+| To | Do |
+| --- | --- |
+| Set the mix | Pick the moment (before orders open, usual weeks, three weeks before an occasion) and type each stage's %. **Planned** shows the next four weeks. With **Plan by this mix** on, **Month → Fill** follows it |
+| Change a stage | The pencil: its goal, who it's for, what to watch, its ads |
+| Make a post from a play | **Make**: pick the pieces and a day; it goes in the plan and opens in the editor |
+| Change a play | **Edit**: name, stage, kind, hooks, caption, what to ask for, and each picture (layout, words, which piece, its job). **Picture** adds one; the arrows move it. Words can hold `{name}`, `{price}`, `{line}`, `{meaning}` and the shop's facts, like `{{exchangeDays}}`, `{{orderBy}}` or `{{note:Birthday}}` |
+| New play | **+ Play**, or copy one |
+| Answer a comment word | **Comment words**: the reply, filled with true prices and days; copy it |
+| Set up the profile | Bio lines, highlights (each from a play) and the three pinned posts |
+| Plan ads | Main, tests and creators, with their share. They stay off until **Ads** says it's safe |
+| Start over | The arrow at the top puts back the starting funnel |
+
+Plays marked **Filming**, **A new layout** or **A real buyer** can't be made in Charcha yet: they say what they need. The research behind the plays (Instagram, December 2026) is under **What we found**.
 
 ## Editing
 

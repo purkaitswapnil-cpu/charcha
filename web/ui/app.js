@@ -11,6 +11,7 @@ import { shelf, studioPanel } from './studio.js';
 import { KIND, openAd, openEditor, statusChip, toPhone, when } from './editor.js';
 import { make, makeMore } from './make.js';
 import { designs } from './designs.js';
+import { funnel } from './funnel.js';
 import { STYLES, style } from '/shared/styles.js';
 import { closePop, pop } from './controls.js';
 
@@ -19,7 +20,7 @@ const start = async () => { await load(); app.prices = knownPrices(app.d); app.p
 const fileAt = (it, f) => `/out/${it.id.replace(/[^a-z0-9-]/gi, '_')}/${f}?${it.made.stamp}`;
 /** A post's first picture: the finished one if it's made. */
 const face = (it, w, cls = 'pic') => (it.ready && it.made ? h('img', { class: cls, src: fileAt(it, it.kind === 'reel' ? 'cover.jpg' : it.made.files[0]), alt: '', loading: 'lazy' }) : thumb(() => docOf(it), w, cls));
-const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['make', 'Make'], ['studio', 'Studio'], ['pieces', 'Pieces'], ['designs', 'Designs'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
+const VIEWS = [['today', 'Today'], ['gallery', 'Gallery'], ['month', 'Month'], ['funnel', 'Funnel'], ['make', 'Make'], ['studio', 'Studio'], ['pieces', 'Pieces'], ['designs', 'Designs'], ['ads', 'Ads'], ['replies', 'Replies'], ['setup', 'Setup']];
 const top = (title, ...right) => h('header', { class: 'top' }, h('h1', {}, title), ...right);
 const S = () => app.state.settings;
 const good = (it) => !it.problems.some((p) => p.stop);
@@ -287,9 +288,9 @@ function setup() {
 
 /* ------------------------------ app ------------------------------ */
 
-const DRAW = { today, gallery, month: monthView, make: () => make(top), studio, pieces, designs: () => designs(top), ads: adsView, replies, setup };
+const DRAW = { today, gallery, month: monthView, funnel: () => funnel(top), make: () => make(top), studio, pieces, designs: () => designs(top), ads: adsView, replies, setup };
 /** The online copy only shows what is made; making stays on the laptop. */
-const SHOWN = ['today', 'gallery', 'month', 'pieces', 'designs'];
+const SHOWN = ['today', 'gallery', 'month', 'funnel', 'pieces', 'designs'];
 const views = () => (app.state?.online ? VIEWS.filter(([k]) => SHOWN.includes(k)) : VIEWS);
 app.draw = () => {
   document.getElementById('rail').replaceChildren(...views().flatMap(([k, l], i, all) => [i === all.length - 1 && !app.state?.online ? h('div', { class: 'sp' }) : null, h('button', { class: app.view === k ? 'on' : '', 'aria-current': app.view === k ? 'page' : null, onclick: () => app.go(k) }, icon(k), l)]).filter(Boolean));
