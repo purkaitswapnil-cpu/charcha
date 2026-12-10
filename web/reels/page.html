@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Product reels</title>
+<body style="margin:0;background:#000">
+<script type="module">
+// Runs in a hidden browser (lib/reels/render.mjs): draws a recipe and hands back the encoded video and pictures.
+import { Engine } from './engine.js';
+
+const canvas = document.createElement('canvas');
+document.body.append(canvas);
+let engine;
+const send = (job) => async (name, bytes) => {
+  const r = await fetch(`/__out/${job}/${name}`, { method: 'POST', body: bytes });
+  if (!r.ok) throw new Error(`${name}: ${r.status}`);
+};
+
+/** The whole reel: video.h264 and cover.jpg go back to Node. */
+window.render = async (recipe, assets, job) => {
+  engine ??= new Engine(canvas);
+  const info = await engine.load(recipe, assets);
+  const out = await engine.encode(send(job));
+  const at = recipe.cover ?? Math.min(info.total * 0.4, 3);
+  await send(job)('cover.jpg', await engine.still(at));
+  return { ...info, ...out };
+};
+
+/** Pictures at given moments, for checking and contact sheets. */
+window.stills = async (recipe, assets, job, times) => {
+  engine ??= new Engine(canvas);
+  await engine.load(recipe, assets);
+  for (let i = 0; i < times.length; i++) await send(job)(`still-${i}.jpg`, await engine.still(times[i]));
+  return times.length;
+};
+
+window.ready = true;
+</script>

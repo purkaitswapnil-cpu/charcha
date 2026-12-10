@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Charcha for Flow",
+  "version": "1.0.0",
+  "description": "Makes Charcha's product reels in Google Flow: asks Charcha (on this laptop) for the next step and does it in the Flow tab, one step at a time.",
+  "permissions": ["debugger"],
+  "host_permissions": ["https://flow.google.com/*"],
+  "background": { "service_worker": "worker.js" },
+  "content_scripts": [
+    { "matches": ["https://flow.google.com/*"], "js": ["page.js"], "world": "MAIN", "run_at": "document_start" },
+    { "matches": ["https://flow.google.com/*"], "js": ["bridge.js"], "run_at": "document_start" }
+  ],
+  "action": { "default_title": "Charcha for Flow" }
+}

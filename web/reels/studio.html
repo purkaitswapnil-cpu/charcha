@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reel studio · Charcha</title>
+<style>
+  :root { --bg: #f4f0e6; --card: #fffdf8; --ink: #302d28; --soft: #6f6a61; --line: #e3dccd; --accent: #5b2a86; --ok: #2f7a4b; --bad: #b3412f; --wait: #a07a1c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, 'Segoe UI', sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: baseline; gap: 14px; padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 19px; }
+  header span { color: var(--soft); }
+  main { display: grid; grid-template-columns: 360px 1fr; gap: 18px; padding: 16px 20px 40px; align-items: start; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  h2 { margin: 0 0 10px; font-size: 15px; }
+  h3 { margin: 14px 0 8px; font-size: 13px; color: var(--soft); text-transform: uppercase; letter-spacing: .04em; }
+  input[type=search] { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; max-height: 260px; overflow: auto; margin-top: 8px; }
+  .prod { border: 2px solid transparent; border-radius: 8px; overflow: hidden; cursor: pointer; background: #fff; }
+  .prod img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  .prod.on { border-color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { padding: 5px 10px; border: 1px solid var(--line); border-radius: 999px; cursor: pointer; background: #fff; user-select: none; }
+  .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .formats label { display: block; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; cursor: pointer; background: #fff; }
+  .formats label small { display: block; color: var(--soft); }
+  button { font: inherit; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .jobs div { padding: 7px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+  .jobs div:hover, .jobs div.on { border-color: var(--line); background: #fff; }
+  .jobs small { color: var(--soft); display: block; }
+  .head { display: flex; gap: 14px; align-items: flex-start; }
+  .head img { width: 110px; height: 110px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+  .muted { color: var(--soft); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  .shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+  .shot { border: 1px solid var(--line); border-radius: 10px; background: #fff; overflow: hidden; display: flex; flex-direction: column; }
+  .shot .media { aspect-ratio: 9 / 16; background: #eee5d4; display: flex; align-items: center; justify-content: center; color: var(--soft); font-size: 12px; }
+  .shot .media img, .shot .media video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot .body { padding: 8px; display: grid; gap: 5px; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #eee; }
+  .b-ok, .b-done, .b-running { background: #dcefe2; color: var(--ok); } .b-skip, .b-stopped { background: #e8e4dc; color: var(--soft); } .b-paused { background: #f6ddd8; color: var(--bad); } .b-cutting { background: #f5ead0; color: var(--wait); }
+  .auto { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #fbf8f0; margin: 10px 0; }
+  .auto ol { margin: 6px 0 0; padding-left: 18px; max-height: 180px; overflow: auto; font-size: 12px; color: var(--soft); }
+  input[type=number] { width: 90px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; font: inherit; } .b-bad, .b-redo { background: #f6ddd8; color: var(--bad); } .b-review, .b-got, .b-asked { background: #f5ead0; color: var(--wait); }
+  details { font-size: 12px; } details pre { white-space: pre-wrap; background: #faf6ec; padding: 6px; border-radius: 6px; margin: 4px 0; }
+  .tasks li { margin-bottom: 4px; }
+  .videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .videos video { width: 100%; aspect-ratio: 9 / 16; background: #000; border-radius: 8px; }
+  .busy { position: fixed; inset: auto 20px 20px auto; background: var(--ink); color: #fff; padding: 10px 14px; border-radius: 10px; display: none; }
+  .err { color: var(--bad); }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } .grid { grid-template-columns: repeat(6, 1fr); } }
+</style>
+<header><h1>Reel studio</h1><span>Pick a product, the places and a way to tell it, then press Make it: Charcha and Google Flow make the reel on their own.</span></header>
+<main>
+  <div>
+    <section>
+      <h2>New reel</h2>
+      <input type="search" id="q" placeholder="Search products: crescent, marigold, b04-0970, ring…">
+      <div class="grid" id="products"></div>
+      <h3>Places</h3>
+      <div class="chips" id="settings"></div>
+      <h3>Way to tell it</h3>
+      <div class="formats" id="formats"></div>
+      <div class="row"><button class="main" id="auto" disabled>Make it</button><label>at most <input type="number" id="cap" min="10" step="10" placeholder="auto"> credits</label></div>
+      <div class="row"><span class="muted" id="planNote"></span></div>
+      <div class="row"><button id="plan" disabled>Plan only (make it by hand)</button></div>
+      <p class="muted" style="font-size:12px;margin:0">Make it needs Charcha running and a Google Flow tab open in Chrome with the Charcha extension. Start photos are free; each clip is about 10 credits; a clip Veo spoils is made once more, never past the limit.</p>
+    </section>
+    <section style="margin-top:14px">
+      <h2>Reels in the works</h2>
+      <div class="jobs" id="jobs"></div>
+    </section>
+  </div>
+  <section id="job"><p class="muted">Plan a reel, or open one from the list.</p></section>
+</main>
+<div class="busy" id="busy"></div>
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function api(method, p, body) {
+  const r = await fetch(`/api/${p}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+}
+async function busy(msg, fn) {
+  const b = $('#busy'); b.textContent = msg; b.style.display = 'block';
+  try { return await fn(); } catch (e) { alert(e.message); } finally { b.style.display = 'none'; }
+}
+const state = { product: null, settings: new Set(['beach']), format: 'world', formats: [], settingsList: [], job: null };
+
+async function search(q) {
+  const list = await api('GET', `reels/products?q=${encodeURIComponent(q)}&n=40`);
+  $('#products').innerHTML = list.map((p) => `<div class="prod ${state.product?.id === p.id ? 'on' : ''}" data-id="${esc(p.id)}" title="${esc(`${p.id} · ${p.name}\n${p.text}`)}"><img loading="lazy" src="${esc(p.thumb)}" alt=""></div>`).join('') || '<p class="muted">No products match.</p>';
+  for (const el of document.querySelectorAll('.prod')) el.onclick = () => { state.product = list.find((p) => p.id === el.dataset.id); search($('#q').value); refreshPlan(); };
+}
+function refreshPlan() {
+  const f = state.formats.find((x) => x.id === state.format);
+  const ok = state.product && state.settings.size && (f?.settings === 'many' || state.settings.size >= 1);
+  $('#plan').disabled = !ok;
+  $('#auto').disabled = !ok;
+  const est = (f?.shots ?? 6) * 10;
+  $('#cap').placeholder = String(Math.round(est * 1.25));
+  $('#planNote').textContent = state.product ? `${state.product.id} · ${[...state.settings].join(', ')} · ${f?.name ?? ''} · about ${est} credits` : 'Choose a product';
+}
+async function setup() {
+  state.settingsList = await api('GET', 'reels/settings');
+  state.formats = await api('GET', 'reels/formats');
+  $('#settings').innerHTML = state.settingsList.map((s) => `<span class="chip ${state.settings.has(s.id) ? 'on' : ''}" data-id="${s.id}" title="${esc(s.place)}">${esc(s.name)}</span>`).join('');
+  for (const el of document.querySelectorAll('.chip')) el.onclick = () => { state.settings.has(el.dataset.id) ? state.settings.delete(el.dataset.id) : state.settings.add(el.dataset.id); el.classList.toggle('on'); refreshPlan(); };
+  $('#formats').innerHTML = state.formats.map((f) => `<label><input type="radio" name="fmt" value="${f.id}" ${f.id === state.format ? 'checked' : ''}> <b>${esc(f.name)}</b> <span class="muted">(${f.settings === 'many' ? 'several places' : 'one place'})</span><small>${esc(f.about)}</small></label>`).join('');
+  for (const el of document.querySelectorAll('input[name=fmt]')) el.onchange = () => { state.format = el.value; refreshPlan(); };
+  $('#q').oninput = () => search($('#q').value);
+  $('#plan').onclick = () => busy('Planning…', async () => { state.job = await api('POST', 'reels/job', { product: state.product.id, settings: [...state.settings], format: state.format }); renderJob(); jobs(); });
+  $('#auto').onclick = () => {
+    const cap = Number($('#cap').value) || Number($('#cap').placeholder);
+    if (!confirm(`Make this reel automatically, spending at most ${cap} credits?`)) return;
+    busy('Planning…', async () => { state.job = await api('POST', 'reels/auto', { product: state.product.id, settings: [...state.settings], format: state.format, cap }); renderJob(); jobs(); watch(); });
+  };
+  await search('');
+  await jobs();
+  const open = new URLSearchParams(location.search).get('job');
+  if (open) openJob(open);
+}
+async function jobs() {
+  const list = await api('GET', 'reels/jobs');
+  const counts = (o) => Object.entries(o).map(([st, n]) => `${n} ${st}`).join(', ') || 'none';
+  $('#jobs').innerHTML = list.map((j) => `<div data-id="${esc(j.id)}" class="${state.job?.id === j.id ? 'on' : ''}"><b>${esc(j.product)}</b> · ${esc(j.format)} · ${esc(j.settings.join(', '))}<small>photos ${esc(counts(j.photos))} · clips ${esc(counts(j.clips))} · credits ${j.credits.spent}/${j.credits.planned}</small></div>`).join('') || '<p class="muted">None yet.</p>';
+  for (const el of document.querySelectorAll('#jobs div[data-id]')) el.onclick = () => openJob(el.dataset.id);
+}
+async function openJob(id) { state.job = await api('GET', `reels/job?id=${encodeURIComponent(id)}`); renderJob(); jobs(); history.replaceState(null, '', `?job=${encodeURIComponent(id)}`); watch(); }
+// While a reel is being made automatically, the page follows it.
+let watching = null;
+function watch() {
+  clearTimeout(watching);
+  const a = state.job?.auto;
+  if (!a || !['running', 'cutting'].includes(a.state)) return;
+  watching = setTimeout(async () => {
+    try {
+      const open = [...document.querySelectorAll('#job details[open]')].length;
+      const fresh = await api('GET', `reels/job?id=${encodeURIComponent(state.job.id)}`);
+      if (fresh.updated !== state.job.updated && !open) { state.job = fresh; renderJob(); jobs(); } else state.job = { ...state.job, auto: fresh.auto };
+    } catch {}
+    watch();
+  }, 5000);
+}
+function autoPanel(j) {
+  const a = j.auto;
+  if (!a?.state) return '';
+  const words = { running: 'Being made', cutting: 'Cutting', done: 'Done', paused: 'Paused', stopped: 'Stopped' };
+  return `<div class="auto">
+    <div class="row" style="margin:0">${badge(a.state)} <b>${esc(words[a.state] ?? a.state)}</b> · credits ${j.credits.spent} of at most ${a.cap}
+      ${a.state === 'paused' || a.state === 'stopped' ? '<button id="resumeBtn" class="main">Resume</button>' : ''}
+      ${a.state === 'running' ? '<button id="stopBtn">Stop</button>' : ''}
+      <button id="capBtn">Change the limit</button></div>
+    ${a.note ? `<div style="margin-top:6px">${esc(a.note)}</div>` : ''}
+    ${a.state === 'running' ? '<div class="muted" style="margin-top:4px">Flow does the work in a Chrome tab with the Charcha extension: <a href="https://flow.google.com/" target="_blank" rel="noopener">open Google Flow</a> if none is open. Leave that tab alone while it works.</div>' : ''}
+    <details><summary>What happened</summary><ol>${(a.log ?? []).slice().reverse().map((l) => `<li>${esc(new Date(l.at).toLocaleTimeString())} · ${esc(l.text)}</li>`).join('')}</ol></details>
+  </div>`;
+}
+const badge = (st) => `<span class="badge b-${esc(st)}">${esc(st)}</span>`;
+const SETTING = (id) => state.settingsList.find((s) => s.id === id)?.name ?? id;
+function renderJob() {
+  const j = state.job;
+  if (!j) return;
+  const t = j.tasks;
+  $('#job').innerHTML = `
+    <div class="head"><img src="${esc(j.photoUrl)}" alt="">
+      <div><h2>${esc(j.product.id)} · ${esc(j.format)} · ${esc(j.settings.map(SETTING).join(', '))}</h2>
+      <div class="muted">${esc(j.product.text)}</div>
+      <div class="row">${badge(j.go ? 'ok' : 'review')} <span>${j.go ? 'Clips approved' : 'Clips not approved yet'}</span> · <span>credits ${j.credits.spent} spent of about ${j.credits.planned}</span> · <span>model ${esc(j.model)}</span></div></div></div>
+    ${autoPanel(j)}
+    <h3>Words</h3>
+    <div>Hooks: ${j.words.hooks.map((h) => `<b>“${esc(h)}”</b>`).join(' · ')}<br>Hero note: ${esc(j.words.note)} · Ending: <b>${esc(j.words.cta)}</b> · ${esc(j.words.sub)}</div>
+    ${j.auto?.state ? '' : `<h3>Next</h3>
+    <ol class="tasks">${t.slice(0, 6).map((x) => `<li><b>${esc(x.type)}</b>${x.shot ? ` ${esc(x.shot)}` : ''}${x.credits !== undefined ? ` · ${x.credits} credits` : ''}${x.why ? ` · ${esc(x.why)}` : ''}${x.prompt ? `<details><summary>prompt</summary><pre>${esc(x.prompt)}</pre><button data-copy="${esc(x.prompt)}">Copy</button></details>` : ''}</li>`).join('')}${t.length > 6 ? `<li class="muted">…and ${t.length - 6} more</li>` : ''}</ol>`}
+    <div class="row">
+      <button id="sheetBtn">Review sheet</button>
+      <button id="previewBtn">Free preview</button>
+      <button id="goBtn" class="${j.go ? '' : 'main'}">${j.go ? 'Undo clip approval' : `Approve clips (~${j.credits.planned} credits)`}</button>
+      <button id="cutBtn">Cut the reels</button>
+      <label><input type="checkbox" id="mute"> without music</label>
+      <label><input type="checkbox" id="stand"> photos stand in for missing clips</label>
+    </div>
+    ${j.sheet ? `<details><summary>Review sheet</summary><img src="${esc(j.sheet)}?${Date.now()}" style="width:100%;border-radius:8px"></details>` : ''}
+    ${j.preview || j.reels.length ? `<h3>Videos</h3><div class="videos">${j.preview ? `<div><video controls loop src="${esc(j.preview.url)}?${Date.now()}"></video><div class="muted">Free preview · ${j.preview.seconds} s</div></div>` : ''}${j.reels.map((r) => `<div><video controls loop src="${esc(r.url)}?${Date.now()}"></video><div class="muted">“${esc(r.hook)}” · ${r.seconds} s</div></div>`).join('')}</div>` : ''}
+    <h3>Shots</h3>
+    <div class="shots">${j.shots.map((s) => `
+      <div class="shot">
+        <div class="media">${s.clip.url ? `<video muted loop playsinline src="${esc(s.clip.url)}" onmouseenter="this.play()" onmouseleave="this.pause()"></video>` : s.photo.url ? `<img loading="lazy" src="${esc(s.photo.url)}">` : 'no photo yet'}</div>
+        <div class="body">
+          <div><b>${esc(s.id)}</b> ${esc(s.kind)} · ${esc(SETTING(s.setting))} · <span class="muted">${esc(s.role)}</span></div>
+          <div>photo ${badge(s.photo.state)} ${s.photo.screen ? `<span class="muted">${esc(s.photo.screen.verdict)} ${esc(s.photo.screen.score ?? '')}</span>` : ''} · clip ${badge(s.clip.state)}</div>
+          ${s.photo.state === 'review' || s.photo.state === 'bad' ? `<div class="row"><button data-act="photo-ok" data-shot="${s.id}">Photo OK</button><button data-act="photo-redo" data-shot="${s.id}">Redo photo</button></div>` : ''}
+          ${s.clip.state === 'review' ? `<div class="row"><button data-act="clip-ok" data-shot="${s.id}">Clip OK</button><button data-act="clip-redo" data-shot="${s.id}">Redo clip</button></div>` : ''}
+          <details><summary>prompts</summary><pre>${esc(s.photoPrompt)}</pre><pre>${esc(s.motionPrompt)}</pre></details>
+        </div>
+      </div>`).join('')}</div>`;
+  for (const b of document.querySelectorAll('[data-copy]')) b.onclick = () => navigator.clipboard.writeText(b.dataset.copy);
+  for (const b of document.querySelectorAll('[data-act]')) b.onclick = () => {
+    const [what, verb] = b.dataset.act.split('-'), ok = verb === 'ok';
+    const note = ok ? undefined : prompt('What is wrong with it? (optional)') ?? undefined;
+    busy('Saving…', async () => { state.job = await api('POST', 'reels/review', { id: j.id, shot: b.dataset.shot, what, ok, note }); renderJob(); jobs(); });
+  };
+  $('#sheetBtn').onclick = () => busy('Making the review sheet…', async () => { state.job = await api('POST', 'reels/sheet', { id: j.id }); renderJob(); });
+  $('#previewBtn').onclick = () => busy('Cutting the free preview (a minute or two)…', async () => { state.job = await api('POST', 'reels/preview', { id: j.id }); renderJob(); jobs(); });
+  $('#goBtn').onclick = () => { if (!j.go && !confirm(`Approve about ${j.credits.planned} credits for the clips?`)) return; busy('Saving…', async () => { state.job = await api('POST', 'reels/go', { id: j.id, go: !j.go }); renderJob(); jobs(); }); };
+  if ($('#resumeBtn')) $('#resumeBtn').onclick = () => busy('Resuming…', async () => { state.job = await api('POST', 'reels/auto/resume', { id: j.id }); renderJob(); watch(); });
+  if ($('#stopBtn')) $('#stopBtn').onclick = () => { if (confirm('Stop making this reel? What is made so far stays.')) busy('Stopping…', async () => { state.job = await api('POST', 'reels/auto/stop', { id: j.id }); renderJob(); }); };
+  if ($('#capBtn')) $('#capBtn').onclick = () => { const cap = Number(prompt('Spend at most how many credits on this reel?', String(j.auto.cap))); if (cap > 0) busy('Saving…', async () => { state.job = await api('POST', 'reels/auto/cap', { id: j.id, cap }); renderJob(); }); };
+  $('#cutBtn').onclick = () => busy('Cutting the reels (a few minutes)…', async () => { state.job = await api('POST', 'reels/cut', { id: j.id, mute: $('#mute').checked, stand: $('#stand').checked }); renderJob(); jobs(); });
+}
+setup();
+</script>
+</html>

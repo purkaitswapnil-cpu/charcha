@@ -25,6 +25,8 @@ import * as drive from './lib/drive.mjs';
 import * as toBe from './lib/designs.mjs';
 import * as newDesigns from './lib/newdesigns.mjs';
 import * as online from './lib/online.mjs';
+import { reelsApi, receive as reelsReceive, agent as reelsAgent } from './lib/reels/api.mjs';
+import { JOBS as REEL_JOBS } from './lib/reels/jobs.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, compile, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -557,12 +559,15 @@ const API = {
   'GET account': async () => (online.ON ? {} : (await ig.account().catch((e) => ({ error: e.message }))) ?? {}),
 };
 
+// The reel pipeline (choose a product, places and a format; web/reels/studio.html).
+Object.assign(API, reelsApi);
+
 /* ------------------------------ http ------------------------------ */
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.jpg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8' };
 const ROOTS = [
   ['/w/images/', path.join(WINNIEE, 'public/images')], ['/t/scripts/render/', path.join(WINNIEE, 'scripts/render')], ['/t/node_modules/three/', path.join(WINNIEE, 'node_modules/three')],
-  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/designs/', toBe.DESIGNS], ['/new/', newDesigns.NEW], ['/', WEB],
+  ['/out/', OUT], ['/shots/', shotsDir], ['/real/', real.REAL], ['/media/', media.MEDIA], ['/fonts-own/', media.FONTS], ['/cloth/', media.CLOTH], ['/nobg/', nobg.NOBG], ['/designs/', toBe.DESIGNS], ['/new/', newDesigns.NEW], ['/reeljobs/', REEL_JOBS], ['/', WEB],
 ];
 async function serveFile(url, req, res) {
   const p = decodeURIComponent(url.pathname);
@@ -633,6 +638,20 @@ const server = http.createServer(async (req, res) => {
   // Only this laptop's own browser: no other site may call in.
   if (!HOSTS.has(req.headers.host ?? '')) return void res.writeHead(403).end();
   const from = req.headers.origin;
+  // The one exception, approved by the owner: Google Flow works on reel jobs. The Charcha extension in the Flow page
+  // asks for its next step, reports back, fetches the product photo to upload, and hands over finished photos and
+  // clips (lib/reels/api.mjs agent(), receive()). Only these addresses, only from flow.google.com, only on the
+  // laptop, and only for jobs already started in the Reel studio.
+  const flowPath = req.url ?? '';
+  if (!online.ON && from === 'https://flow.google.com' && (flowPath.startsWith('/api/reels/receive?') || flowPath.startsWith('/api/reels/agent/'))) {
+    const cors = { 'access-control-allow-origin': from, 'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'content-type', 'access-control-allow-private-network': 'true', vary: 'origin' };
+    if (req.method === 'OPTIONS') return void res.writeHead(204, cors).end();
+    if (req.method === 'POST' || req.method === 'GET') {
+      for (const [k, v] of Object.entries(cors)) res.setHeader(k, v);
+      const u = new URL(flowPath, `http://localhost:${PORT}`);
+      return flowPath.startsWith('/api/reels/agent/') ? reelsAgent(req, res, u) : reelsReceive(req, res, u);
+    }
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD' && from && !HOSTS.has(from.replace(/^https?:\/\//, ''))) return void res.writeHead(403).end();
   const url = new URL(req.url, `http://localhost:${PORT}`);
   // Online: signed in, and looking only.
@@ -657,6 +676,8 @@ const server = http.createServer(async (req, res) => {
   }
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
   if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
+  if (req.method === 'POST' && url.pathname === '/api/reels/receive') return reelsReceive(req, res, url);
+  if (url.pathname.startsWith('/api/reels/agent/')) return reelsAgent(req, res, url);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();
   try {
