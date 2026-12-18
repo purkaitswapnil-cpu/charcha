@@ -7,6 +7,10 @@
   "scripts": {
     "start": "node server.mjs --open",
     "sync": "node lib/sync.mjs",
+    "flow": "node lib/flow/daemon.mjs daemon",
+    "flow:login": "node lib/flow/daemon.mjs login",
+    "flow:daily": "node lib/flow/daemon.mjs daily",
+    "flow:check": "node lib/flow/daemon.mjs check",
     "test": "node --test"
   },
   "engines": { "node": ">=22" }
