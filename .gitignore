@@ -13,4 +13,5 @@ node_modules/
 *.tmp
 data/designs/
 data/new/
+data/flow/
 data/setup-code
