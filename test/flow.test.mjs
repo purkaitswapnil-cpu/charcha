@@ -13,6 +13,7 @@ import { extractJson, generateScript, reviseScript, validateScript } from '../li
 import { createJob, getJob, isDailyDue, listJobs, readState, updateJob, writeState } from '../lib/flow/store.mjs';
 import { stitchClips } from '../lib/flow/driver.mjs';
 import { publishFlowReel } from '../lib/flow/publisher.mjs';
+import { detectTelegramChatId, upsertEnvFile } from '../lib/flow/setup.mjs';
 import { TelegramClient, formatDraftMessage, handleUpdate } from '../lib/flow/telegram.mjs';
 
 function withTempFlowDirs(t) {
@@ -240,4 +241,26 @@ test('ffmpeg stitches multiple clips into a 9:16 reel.mp4 and cover.jpg', async 
   const { reelPath, coverPath } = await stitchClips([clip1, clip2], outDir);
   assert.ok(fs.existsSync(reelPath) && fs.statSync(reelPath).size > 1000);
   assert.ok(fs.existsSync(coverPath) && fs.statSync(coverPath).size > 500);
+});
+
+test('setup helper updates .env without losing comments or unrelated keys and detects Telegram chat ID', async (t) => {
+  const dir = withTempFlowDirs(t);
+  const envFile = path.join(dir, '.env');
+  fs.writeFileSync(envFile, '# Existing comment\nEXISTING_KEY=keep-me\nGEMINI_API_KEY=old\n');
+
+  upsertEnvFile(envFile, { GEMINI_API_KEY: 'new-key', TELEGRAM_CHAT_ID: '777888' });
+  const content = fs.readFileSync(envFile, 'utf8');
+  assert.match(content, /# Existing comment/);
+  assert.match(content, /EXISTING_KEY=keep-me/);
+  assert.match(content, /GEMINI_API_KEY=new-key/);
+  assert.match(content, /TELEGRAM_CHAT_ID=777888/);
+
+  const { server, url } = await startMockServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, result: [{ update_id: 1, message: { chat: { id: 987654, username: 'swapnil' } } }] }));
+  });
+  t.after(() => server.close());
+
+  const detected = await detectTelegramChatId('fake-token', { apiBase: url, timeoutMs: 2000, pollIntervalMs: 50 });
+  assert.deepEqual(detected, { chatId: '987654', username: 'swapnil' });
 });

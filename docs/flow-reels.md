@@ -10,7 +10,13 @@ Self-hosted daily and ad-hoc reel pipeline for **Nisha & Sashi** in Hindi, using
 4. **Google Flow + ffmpeg:** On approval, Playwright opens your persistent logged-in Google Flow browser profile, submits each scene prompt (attaching the jewellery render on the product scene), downloads the generated clips, and stitches them into a 9:16 `reel.mp4` + `cover.jpg` with ffmpeg.
 5. **Instagram auto-post:** Sends the finished MP4 to Telegram and, when `FLOW_AUTO_POST=1` and Instagram credentials are set in `.env`, publishes it directly as an Instagram Reel.
 
-## One-time setup
+## One-time setup (easiest way)
+
+Double-click **Setup Flow Bot.cmd** (or run `npm run flow:setup`). It asks for your Gemini API key, Telegram bot token, and Google Flow project URL, **automatically detects your Telegram chat ID** when you send one message to your bot, saves `.env`, runs the preflight check, and opens Google Flow so you can sign in once.
+
+To run locally on Windows afterwards, double-click **Start Flow Bot.cmd** (or run `npm run flow`).
+
+## Manual setup
 
 1. Copy `.env.example` to `.env` and fill in:
    - `GEMINI_API_KEY` (free key from Google AI Studio)

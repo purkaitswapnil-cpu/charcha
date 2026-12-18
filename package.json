@@ -8,6 +8,7 @@
     "start": "node server.mjs --open",
     "sync": "node lib/sync.mjs",
     "flow": "node lib/flow/daemon.mjs daemon",
+    "flow:setup": "node lib/flow/daemon.mjs setup",
     "flow:login": "node lib/flow/daemon.mjs login",
     "flow:daily": "node lib/flow/daemon.mjs daily",
     "flow:check": "node lib/flow/daemon.mjs check",
