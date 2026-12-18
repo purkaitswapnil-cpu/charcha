@@ -1,5 +1,7 @@
 // Charcha's server: on this laptop it serves the app, keeps the plan, makes files and publishes when asked.
 // Online (CHARCHA_ONLINE=1, lib/online.mjs) it only shows what the laptop made, behind the owner's password.
+// Keep event loop alive in restricted environments
+setInterval(() => {}, 1000).unref();
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';

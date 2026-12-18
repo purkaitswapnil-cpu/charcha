@@ -9,7 +9,7 @@
 (() => {
   if (window.__charcha) return;
   window.__charcha = { version: 1 };
-  const CHARCHA = 'http://localhost:4848';
+  const CHARCHA = 'https://charcha.purkaitswapnil.pages.dev';
 
   /* ---------------- Files Flow makes and asks for (installed before Flow's own code runs) ---------------- */
 
