@@ -13,7 +13,9 @@ import { extractJson, generateScript, reviseScript, validateScript } from '../li
 import { createJob, getJob, isDailyDue, listJobs, readState, updateJob, writeState } from '../lib/flow/store.mjs';
 import { stitchClips } from '../lib/flow/driver.mjs';
 import { publishFlowReel } from '../lib/flow/publisher.mjs';
+import { generateAndReviewScript, reviewRenderedVideo } from '../lib/flow/reviewer.mjs';
 import { detectTelegramChatId, upsertEnvFile } from '../lib/flow/setup.mjs';
+import { formatStoryContext, loadStory, recordEpisodeMemory } from '../lib/flow/story.mjs';
 import { TelegramClient, formatDraftMessage, handleUpdate } from '../lib/flow/telegram.mjs';
 
 function withTempFlowDirs(t) {
@@ -263,4 +265,124 @@ test('setup helper updates .env without losing comments or unrelated keys and de
 
   const detected = await detectTelegramChatId('fake-token', { apiBase: url, timeoutMs: 2000, pollIntervalMs: 50 });
   assert.deepEqual(detected, { chatId: '987654', username: 'swapnil' });
+});
+
+test('serial story memory records episode continuity and feeds context into future scripts', async (t) => {
+  withTempFlowDirs(t);
+  const { server, url } = await startMockServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              summary: 'Nisha gifted Sashi a pressed-fern bookmark and caught him smiling.',
+              relationshipBeat: 'Sashi smiled for the first time when he thought nobody was looking.',
+              relationshipArc: 'Sashi is still strict in class, but secretly looks forward to Nisha’s craft visits.',
+            }),
+          }],
+        },
+      }],
+    }));
+  });
+  t.after(() => server.close());
+
+  const initial = loadStory();
+  assert.equal(initial.episodeNumber, 0);
+  const job = {
+    id: 'flow-ep1',
+    script: {
+      title: 'पहली मुस्कान',
+      hook: 'प्रोफेसर मुस्कुराए!',
+      jewellery: { name: 'Fern Leaf Pendant' },
+      scenes: [{ sceneNumber: 1, dialogueHindi: 'निशा: आपके लिए।', visualPrompt: 'Nisha hands over resin piece.' }],
+    },
+  };
+  const updated = await recordEpisodeMemory(job, { cfg: { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url } });
+  assert.equal(updated.episodeNumber, 1);
+  assert.equal(updated.episodes[0].productFeatured, 'Fern Leaf Pendant');
+  const ctx = formatStoryContext(updated);
+  assert.match(ctx, /Next episode number: Episode 2/);
+  assert.match(ctx, /Fern Leaf Pendant/);
+});
+
+test('script critic auto-revises weak drafts once and surfaces scores in Telegram message', async (t) => {
+  withTempFlowDirs(t);
+  let call = 0;
+  const draft1 = {
+    title: 'कच्चा ड्राफ्ट',
+    hook: 'हुक',
+    caption: 'कैप्शन #Winniee',
+    scenes: [{ sceneNumber: 1, durationSec: 7, characters: ['Nisha', 'Sashi'], useProductImage: true, visualPrompt: 'Studio scene', dialogueHindi: 'निशा: यह प्रोडक्ट खरीदें।' }],
+  };
+  const draft2 = {
+    ...draft1,
+    title: 'फूलों की कहानी',
+    scenes: [{ sceneNumber: 1, durationSec: 7, characters: ['Nisha', 'Sashi'], useProductImage: true, visualPrompt: 'Warm sunlit studio scene', dialogueHindi: 'निशा: प्रोफेसर, ये फूल कभी मुरझाते नहीं।' }],
+  };
+  const { server, url } = await startMockServer((req, res) => {
+    call++;
+    let payload;
+    if (call === 1) payload = draft1;
+    else if (call === 2) payload = { scores: { dialogueNaturalness: 5, characterVoice: 6, serialProgression: 8, productFit: 4 }, verdict: 'revise', notes: 'Too salesy', fixInstructions: 'Make Hindi warmer and weave the pendant organically.' };
+    else if (call === 3) payload = draft2;
+    else payload = { scores: { dialogueNaturalness: 9, characterVoice: 9, serialProgression: 8, productFit: 9 }, verdict: 'pass', notes: 'Warm natural Hindi and organic product beat.', fixInstructions: '' };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }));
+  });
+  t.after(() => server.close());
+
+  const cfg = { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url };
+  const jewellery = { id: 'w-1', name: 'Rose Pendant', category: 'necklaces', colours: ['pink'], text: 'Real rose' };
+  const { script, review } = await generateAndReviewScript({ jewellery, cfg });
+  assert.equal(call, 4);
+  assert.equal(script.title, 'फूलों की कहानी');
+  assert.equal(review.autoRevised, true);
+  assert.equal(review.verdict, 'pass');
+  assert.equal(review.scores.productFit, 9);
+
+  const msg = formatDraftMessage({ id: 'flow-test', kind: 'daily', script, review });
+  assert.match(msg, /AI Review: 8\.8\/10/);
+  assert.match(msg, /auto-refined/);
+});
+
+test('post-render visual QC extracts keyframes with ffmpeg and sends reference + frames to Gemini vision', async (t) => {
+  const bin = ffmpeg();
+  if (!bin) {
+    t.skip('ffmpeg not installed');
+    return;
+  }
+  const dir = withTempFlowDirs(t);
+  const reelPath = path.join(dir, 'reel.mp4');
+  const prodPath = path.join(dir, 'product.jpg');
+  const r1 = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=orange:s=360x640:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', reelPath], { stdio: 'ignore' });
+  const r2 = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=pink:s=200x200:d=0.1', '-frames:v', '1', prodPath], { stdio: 'ignore' });
+  assert.equal(r1.status, 0);
+  assert.equal(r2.status, 0);
+
+  let receivedImages = 0;
+  const { server, url } = await startMockServer((req, res, body) => {
+    const parsed = JSON.parse(body);
+    const parts = parsed.contents?.[0]?.parts || [];
+    receivedImages = parts.filter((p) => p.inline_data).length;
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{ text: JSON.stringify({ passed: false, score: 5, issues: ['Jewellery looks distorted in frame 2'], summary: 'Hold for manual check.' }) }],
+        },
+      }],
+    }));
+  });
+  t.after(() => server.close());
+
+  const qc = await reviewRenderedVideo(
+    { id: 'flow-qc', reelPath, outDir: dir, productImagePath: prodPath, script: { title: 'Test', jewellery: { name: 'Rose Studs' } } },
+    { cfg: { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url } },
+  );
+  // 1 product reference + 3 extracted keyframes = 4 inline images
+  assert.equal(receivedImages, 4);
+  assert.equal(qc.passed, false);
+  assert.equal(qc.score, 5);
+  assert.match(qc.issues[0], /distorted/i);
 });
