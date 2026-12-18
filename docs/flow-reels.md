@@ -4,13 +4,19 @@ Self-hosted daily and ad-hoc reel pipeline for **Nisha & Sashi** in Hindi, using
 
 ## How it works
 
-1. **Daily script (`FLOW_DAILY_TIME`, default 09:00 IST):** Gemini writes a 3–4 scene Hindi reel script for Nisha & Sashi. Every `FLOW_PROMO_EVERY` reels, it picks a fresh Winniee resin jewellery render from `data/new/index.json` (or `https://charcha.129-225-106-30.sslip.io/new/index.json`).
-2. **Telegram approval:** The bot sends you the draft script (plus the selected jewellery photo on promo days) with **Approve & Make Reel**, **Edit Script**, **Regenerate**, and **Skip** buttons.
+1. **Daily script + AI critic (`FLOW_DAILY_TIME`, default 09:00 IST):** Gemini 2.5 Flash writes a 3–4 scene Hindi reel script continuing Nisha & Sashi's serial story (`data/flow/story-bible.json`). Every `FLOW_PROMO_EVERY` reels, it picks a fresh Winniee resin jewellery render from `data/new/index.json` (or `https://charcha.129-225-106-30.sslip.io/new/index.json`). A second Gemini critic pass scores Hindi dialogue naturalness, character voice, serial progression, and product fit, auto-refining once if any score is below 7/10.
+2. **Telegram approval:** The bot sends you the draft script, AI Review scores, and selected jewellery photo with **Approve & Make Reel**, **Edit Script**, **Regenerate**, and **Skip** buttons.
 3. **Ad-hoc reels anytime:** Message the bot `/reel <idea>` or `/promo <jewellery keyword>` (for example `/promo rose earrings`) to generate and approve an on-demand reel.
-4. **Google Flow + ffmpeg:** On approval, Playwright opens your persistent logged-in Google Flow browser profile, submits each scene prompt (attaching the jewellery render on the product scene), downloads the generated clips, and stitches them into a 9:16 `reel.mp4` + `cover.jpg` with ffmpeg.
-5. **Instagram auto-post:** Sends the finished MP4 to Telegram and, when `FLOW_AUTO_POST=1` and Instagram credentials are set in `.env`, publishes it directly as an Instagram Reel.
+4. **Google Flow + ffmpeg + Visual QC:** On approval, Playwright drives your logged-in Google Flow profile, downloads clips, and stitches a 9:16 `reel.mp4` + `cover.jpg` with ffmpeg. Before auto-posting, Gemini 2.5 Flash vision inspects 3 extracted keyframes (comparing against the Winniee jewellery render on promo reels) — if it spots distortion, it holds auto-posting and sends a **Post Anyway** button to Telegram.
+5. **Instagram auto-post & serial memory:** Logs the episode into `data/flow/story-bible.json`, sends the finished MP4 to Telegram, and (when `FLOW_AUTO_POST=1` and Instagram credentials are set) publishes it directly as an Instagram Reel.
 
-## One-time setup
+## One-time setup (easiest way)
+
+Double-click **Setup Flow Bot.cmd** (or run `npm run flow:setup`). It asks for your Gemini API key, Telegram bot token, and Google Flow project URL, **automatically detects your Telegram chat ID** when you send one message to your bot, saves `.env`, runs the preflight check, and opens Google Flow so you can sign in once.
+
+To run locally on Windows afterwards, double-click **Start Flow Bot.cmd** (or run `npm run flow`).
+
+## Manual setup
 
 1. Copy `.env.example` to `.env` and fill in:
    - `GEMINI_API_KEY` (free key from Google AI Studio)
