@@ -26,10 +26,25 @@ Self-hosted daily and ad-hoc reel pipeline for **Nisha & Sashi** in Hindi, using
    npm run flow:login
    ```
    Sign in, open your Nisha & Sashi project, then close the browser window. The session is saved under `data/flow/browser-profile/` (gitignored).
-4. Start the always-on bot & daily scheduler:
+4. Start the always-on bot & daily scheduler locally:
    ```bash
    npm run flow
    ```
+   `npm run flow` is a 24/7 daemon — you do not run it manually each day.
+
+## Running 24/7 on your Oracle server
+
+To keep the bot and daily scheduler live 24/7 even when your laptop is off:
+
+1. Run `npm run flow:login` once on your laptop to save your Google Flow session in `data/flow/browser-profile/`.
+2. Deploy and start the 24/7 `systemd` service on your Oracle server (`129.225.106.30`):
+   ```bash
+   bash ops/deploy-flow-oracle.sh
+   ```
+3. Useful management commands:
+   - `bash ops/deploy-flow-oracle.sh status` — check service status
+   - `bash ops/deploy-flow-oracle.sh logs` — view recent logs
+   - `bash ops/deploy-flow-oracle.sh sync-login` — refresh the Google Flow login session if Google ever asks you to sign in again
 
 ## Customizing characters or Flow UI selectors
 
