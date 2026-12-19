@@ -10,6 +10,7 @@ import { ffmpeg } from '../lib/paths.mjs';
 import { loadCharacters, loadSelectors } from '../lib/flow/config.mjs';
 import { loadCatalog, pickJewellery } from '../lib/flow/catalog.mjs';
 import { listCharacterAssets, resolveSceneAttachments, saveCharacterImage } from '../lib/flow/characters.mjs';
+import { deleteHookClip, listHookClips, listReferenceHooks, prepareHookOpener, saveHookClip } from '../lib/flow/hooks.mjs';
 import { adaptUserScript, extractJson, generateScript, reviseScript, validateScript } from '../lib/flow/scriptwriter.mjs';
 import { lovedIds, setStage, toggleLove } from '../lib/flow/shortlist.mjs';
 import { createJob, getJob, isDailyDue, listJobs, readState, updateJob, writeState } from '../lib/flow/store.mjs';
@@ -459,4 +460,34 @@ test('bring-your-own-script adapts custom Hindi dialogue and standalone reels sk
   const stateRes = await FLOW_API['GET flow/state']();
   assert.equal(stateRes.jobs.length, 1);
   assert.equal(stateRes.jobs[0].canon, false);
+});
+
+test('viral reference hooks browser and hook clip locker trim peak-cut opener with ffmpeg', async (t) => {
+  const dir = withTempFlowDirs(t);
+  const refs = listReferenceHooks({ tag: 'diy' });
+  assert.ok(refs.total > 0);
+  assert.ok(refs.items.every((r) => r.tag === 'diy' && r.url.startsWith('https://www.instagram.com/reel/')));
+
+  const bin = ffmpeg();
+  assert.ok(bin, 'ffmpeg must be available to test peak-cut hook trimming');
+  const srcClip = path.join(dir, 'raw-hook.mp4');
+  const mk = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=red:s=360x640:d=3', '-c:v', 'libx264', srcClip]);
+  assert.equal(mk.status, 0);
+
+  const saved = saveHookClip({
+    name: 'Petal Drop Shock',
+    tag: 'pattern-interrupt',
+    cutSec: 1.2,
+    buffer: fs.readFileSync(srcClip),
+    ext: '.mp4',
+  });
+  assert.equal(listHookClips().length, 1);
+  assert.equal(saved.cutSec, 1.2);
+
+  const opener = await prepareHookOpener(saved.id, path.join(dir, 'out'));
+  assert.ok(opener?.outPath && fs.existsSync(opener.outPath));
+  assert.ok(fs.statSync(opener.outPath).size > 500);
+
+  deleteHookClip(saved.id);
+  assert.equal(listHookClips().length, 0);
 });
