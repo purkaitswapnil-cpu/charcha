@@ -25,6 +25,7 @@ import * as drive from './lib/drive.mjs';
 import * as toBe from './lib/designs.mjs';
 import * as newDesigns from './lib/newdesigns.mjs';
 import * as online from './lib/online.mjs';
+import { FLOW_API, serveCharacterImage } from './lib/flow/studio-api.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, compile, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -555,6 +556,7 @@ const API = {
     return { kept: n };
   },
   'GET account': async () => (online.ON ? {} : (await ig.account().catch((e) => ({ error: e.message }))) ?? {}),
+  ...FLOW_API,
 };
 
 /* ------------------------------ http ------------------------------ */
@@ -656,6 +658,7 @@ const server = http.createServer(async (req, res) => {
     return void res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<meta charset="utf-8"><title>Charcha</title><body style="font:20px system-ui;padding:60px;background:#f4f0e6;color:#302d28">${esc}<p><a href="http://localhost:${PORT}/#setup">Charcha</a>`);
   }
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
+  if (req.method === 'GET' && url.pathname === '/api/flow/character-image') return void serveCharacterImage(url, res);
   if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();
@@ -665,8 +668,9 @@ const server = http.createServer(async (req, res) => {
       body = {};
       const parts = [];
       let n = 0;
+      const limit = url.pathname === '/api/flow/character-image' ? 15e6 : 4e6;
       for await (const c of req) {
-        if ((n += c.length) > 4e6) throw new Error('Too big');
+        if ((n += c.length) > limit) throw new Error('Too big');
         parts.push(c);
       }
       if (n) body = JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -688,8 +692,8 @@ server.on('error', (e) => {
   } else throw e;
 });
 function openBrowser() {
-  if (!process.argv.includes('--open')) return;
-  const u = `http://localhost:${PORT}`;
+  if (!process.argv.includes('--open') && !process.argv.includes('--open-flow')) return;
+  const u = `http://localhost:${PORT}${process.argv.includes('--open-flow') ? '/flow.html' : ''}`;
   if (process.platform === 'win32') spawn('cmd', ['/c', 'start', '', u], { windowsHide: true, stdio: 'ignore' });
   else spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [u], { stdio: 'ignore' });
 }
