@@ -501,12 +501,10 @@ test('Gemini Video Watcher extracts 5 rapid 0-3s keyframes, scores hook, and per
   assert.equal(mk.status, 0);
 
   let inlineImages = 0;
-  const { server, url } = await startMockServer(async (req, res) => {
-    let raw = '';
-    for await (const c of req) raw += c;
+  const { server, url } = await startMockServer((req, res, raw) => {
     const body = JSON.parse(raw);
     inlineImages = (body.contents?.[0]?.parts || []).filter((p) => p.inlineData).length;
-    res.writeHead(200, { 'content-type': 'application/json' });
+    res.writeHead(200, { 'content-type': 'application/json', connection: 'close' });
     res.end(JSON.stringify({
       candidates: [{
         content: {
@@ -524,7 +522,7 @@ test('Gemini Video Watcher extracts 5 rapid 0-3s keyframes, scores hook, and per
       }],
     }));
   });
-  t.after(() => server.close());
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
 
   const rec = await analyzeHookVideo({
     videoPath: clip,
