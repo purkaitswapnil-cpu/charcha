@@ -62,6 +62,7 @@
   <div class="tabs">
     <button class="tab active" data-tab="renders">❤️ 2.4k Renders (<span id="loveCount">0</span>)</button>
     <button class="tab" data-tab="create">🎬 Create Reel</button>
+    <button class="tab" data-tab="hooks">🪝 Viral Hooks &amp; Locker</button>
     <button class="tab" data-tab="characters">👥 Characters &amp; Serial</button>
   </div>
 </header>
@@ -130,8 +131,65 @@
         <label style="font-size:13px"><input type="checkbox" id="sendTg" checked> Send draft to Telegram</label>
       </div>
 
+      <label class="field" for="hookSelect">Hook Opener (0–3s peak-cut clip from your Hook Locker, optional)</label>
+      <div class="row">
+        <select id="hookSelect" style="flex:1;min-width:240px">
+          <option value="">None — start directly with Scene 1</option>
+        </select>
+      </div>
+
       <button class="btn" id="createBtn">Generate Draft &amp; Run AI Review</button>
       <div id="draftResult" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <section id="tab-hooks" class="panel">
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">Your Hook Clip Locker (Peak-Cut Splicer)</h2>
+      <p class="meta" style="margin:0 0 12px">Upload 2–3s hatke hook clips your team shot (or exported from Canva Pro / Google Flow). Set the exact peak-cut second so ffmpeg hard-cuts straight into Scene 1.</p>
+      <div class="row">
+        <input id="hookName" type="text" placeholder="Hook name (e.g., Petal drop shock-cut)" style="flex:1;min-width:180px">
+        <select id="hookTag">
+          <option value="pattern-interrupt">pattern-interrupt</option>
+          <option value="transformation">transformation</option>
+          <option value="plottwist">plottwist</option>
+          <option value="satisfying">satisfying</option>
+          <option value="pov">pov</option>
+        </select>
+        <input id="hookCut" type="text" value="2.2" title="Peak-cut second (0.5 - 8.0)" style="width:82px" placeholder="Cut (s)">
+        <label class="btn" style="display:inline-block">
+          Upload MP4/MOV
+          <input id="hookFile" type="file" accept="video/mp4,video/quicktime,video/webm" style="display:none">
+        </label>
+      </div>
+      <div class="chars" id="hookLockerGrid"></div>
+    </div>
+
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">👁️ Gemini 2.5 Flash Video Watcher (Score Any Reel 0–3s Hook)</h2>
+      <p class="meta" style="margin:0 0 10px">Paste any Instagram Reel, YouTube Short, or TikTok URL. Charcha temporarily grabs 5 rapid 0–3s frames, Gemini watches &amp; scores the hook out of 100, writes a hatke Winniee resin jewellery recreation idea, and deletes the temp clip.</p>
+      <div class="row">
+        <input id="watchUrl" type="text" placeholder="https://www.instagram.com/reel/..." style="flex:1;min-width:240px">
+        <button class="btn" id="watchBtn">Watch &amp; Score with Gemini</button>
+      </div>
+      <div id="watchResult"></div>
+    </div>
+
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">1,729+ Viral Hook Reels Swipe File (Fresh High-Outliers + Scouted IG)</h2>
+      <p class="meta" style="margin:0 0 12px">Combines 1,474 fresh high-outlier viral hooks (100K–50M+ views), 255 IG viral reels, and any live Instagram Reels scouted via <code>npm run flow:scout</code>.</p>
+      <div class="toolbar">
+        <select id="refHookPlatform">
+          <option value="all">All Platforms (1,729+)</option>
+          <option value="scored">👁️ Gemini-Scored Only</option>
+          <option value="instagram">Instagram Only</option>
+          <option value="tiktok">High-Outlier Short-Form (1,474)</option>
+        </select>
+        <select id="refHookTag"><option value="all">All archetypes</option></select>
+        <input id="refHookSearch" type="search" placeholder="Search hook text, idea, or @account..." style="flex:1;min-width:180px">
+        <span class="meta" id="refHookCount">Loading...</span>
+      </div>
+      <div class="grid" id="refHookGrid"></div>
     </div>
   </section>
 
@@ -168,7 +226,8 @@ document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click',
   document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
   btn.classList.add('active');
   $(`#tab-${btn.dataset.tab}`).classList.add('active');
-  if (btn.dataset.tab === 'characters' || btn.dataset.tab === 'create') loadStudioState();
+  if (btn.dataset.tab === 'characters' || btn.dataset.tab === 'create' || btn.dataset.tab === 'hooks') loadStudioState();
+  if (btn.dataset.tab === 'hooks') loadRefHooks();
 }));
 
 async function loadCatalogPage() {
@@ -298,6 +357,7 @@ $('#createBtn').addEventListener('click', async () => {
         userScript: $('#customScript').value,
         scriptMode: state.scriptMode,
         productId: prodVal && prodVal !== '__auto__' ? prodVal : '',
+        hookClipId: $('#hookSelect')?.value || '',
         forcePromo: prodVal === '__auto__',
         sendToTelegram: $('#sendTg').checked,
       },
@@ -352,7 +412,113 @@ async function loadStudioState() {
   epList.innerHTML = data.story.episodes.length
     ? data.story.episodes.slice().reverse().map((ep) => `<div class="ep"><strong>Ep ${ep.ep}: ${ep.title}</strong> (${ep.date})<div class="meta">${ep.summary}</div><div class="meta">Beat: ${ep.relationshipBeat}${ep.productFeatured ? ` · Piece: ${ep.productFeatured}` : ''}</div></div>`).join('')
     : '<p class="meta">No canon episodes recorded yet. Approve your first Canon reel to start Episode 1.</p>';
+
+  const hooks = data.hooks || [];
+  const hookSel = $('#hookSelect');
+  if (hookSel) {
+    const prev = hookSel.value;
+    hookSel.innerHTML = '<option value="">None — start directly with Scene 1</option>' +
+      hooks.map((h) => `<option value="${h.id}">${h.name} (cut @ ${h.cutSec}s · ${h.tag})</option>`).join('');
+    if (prev && hooks.some((h) => h.id === prev)) hookSel.value = prev;
+  }
+
+  const locker = $('#hookLockerGrid');
+  if (locker) {
+    locker.innerHTML = hooks.length ? '' : '<p class="meta">No custom hook clips uploaded yet. Upload a 2–3s MP4 above to use in your reels.</p>';
+    for (const h of hooks) {
+      const card = document.createElement('div');
+      card.className = 'box';
+      card.style.marginBottom = '0';
+      card.innerHTML = `
+        <video controls muted playsinline src="${h.videoUrl}" style="width:100%;max-height:220px;border-radius:10px;background:#000;margin-bottom:8px"></video>
+        <strong>${h.name}</strong>
+        <div class="meta" style="margin:4px 0 8px">${h.tag} · Hard-cut @ ${h.cutSec}s</div>
+        <button class="btn ghost mini del-hook">Delete</button>`;
+      card.querySelector('.del-hook').addEventListener('click', async () => {
+        await api('/api/flow/hooks/delete', { body: { id: h.id } });
+        toast(`Deleted hook "${h.name}"`);
+        loadStudioState();
+      });
+      locker.appendChild(card);
+    }
+  }
 }
+
+$('#hookFile')?.addEventListener('change', (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    try {
+      await api('/api/flow/hooks', {
+        body: {
+          name: $('#hookName').value.trim() || file.name.replace(/\.[^.]+$/, ''),
+          tag: $('#hookTag').value,
+          cutSec: Number($('#hookCut').value) || 2.2,
+          fileName: file.name,
+          dataUrl: reader.result,
+        },
+      });
+      $('#hookName').value = '';
+      e.target.value = '';
+      toast('Saved hook clip to Locker!');
+      loadStudioState();
+    } catch (err) { toast(err.message); }
+  };
+  reader.readAsDataURL(file);
+});
+
+$('#watchBtn')?.addEventListener('click', async () => {
+  const url = $('#watchUrl').value.trim();
+  if (!url) return toast('Paste a Reel/Short URL first');
+  const btn = $('#watchBtn');
+  btn.disabled = true; btn.textContent = 'Watching 0–3s frames...';
+  $('#watchResult').innerHTML = '';
+  try {
+    const { record } = await api('/api/flow/watch-hook', { body: { url } });
+    $('#watchResult').innerHTML = `<pre class="preview"><strong>Score: ${record.aiScore}/100 · ${record.tag} (Peak cut @ ${record.peakCutSec}s)</strong>\nVisual 0–3s: ${record.hook}\nWhy it works: ${record.whyItWorks}\n\nHatke Winniee Idea:\n${record.winnieeHatkeIdea}</pre>`;
+    toast(`Scored ${record.aiScore}/100 and saved to Swipe File!`);
+    loadRefHooks();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Watch & Score with Gemini';
+  }
+});
+
+const fmtViews = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0);
+async function loadRefHooks() {
+  const platform = $('#refHookPlatform')?.value || 'all';
+  const tag = $('#refHookTag')?.value || 'all';
+  const q = $('#refHookSearch')?.value || '';
+  const data = await api(`/api/flow/reference-hooks?${new URLSearchParams({ platform, tag, q, limit: '120' })}`);
+  const sel = $('#refHookTag');
+  if (sel && sel.options.length <= 1 && data.tags?.length) {
+    for (const t of data.tags) {
+      const o = document.createElement('option');
+      o.value = t; o.textContent = t;
+      sel.appendChild(o);
+    }
+  }
+  $('#refHookCount').textContent = `${data.total} shown (${data.catalogTotal} total)`;
+  const grid = $('#refHookGrid');
+  grid.innerHTML = data.items.map((r) => `
+    <div class="card">
+      <div class="card-body">
+        <div class="meta" style="display:flex;justify-content:space-between"><strong>${r.aiScore ? `👁️ ${r.aiScore}/100` : `${fmtViews(r.views)} views`}</strong><span>${r.tag || ''}</span></div>
+        <div class="card-title">${String(r.hook || '(no caption)').replace(/</g, '&lt;')}</div>
+        ${r.winnieeHatkeIdea ? `<div class="meta" style="color:var(--accent)"><strong>Hatke:</strong> ${String(r.winnieeHatkeIdea).replace(/</g, '&lt;')}</div>` : ''}
+        <div class="meta">${r.platform || ''}${r.account ? ` · @${r.account}` : ''}${r.outlier ? ` · ${r.outlier}x outlier` : ''}</div>
+        <div class="card-actions">
+          <a class="btn mini" style="text-decoration:none;text-align:center;flex:1" href="${r.url}" target="_blank" rel="noopener">Watch Video ↗</a>
+        </div>
+      </div>
+    </div>`).join('');
+}
+$('#refHookPlatform')?.addEventListener('change', loadRefHooks);
+$('#refHookTag')?.addEventListener('change', loadRefHooks);
+let refTimer;
+$('#refHookSearch')?.addEventListener('input', () => { clearTimeout(refTimer); refTimer = setTimeout(loadRefHooks, 200); });
 
 loadCatalogPage();
 loadStudioState();
