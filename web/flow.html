@@ -166,11 +166,27 @@
     </div>
 
     <div class="box">
-      <h2 style="margin:0 0 6px;font-size:16px">255 Real Viral Instagram Hook Reels (Swipe File)</h2>
-      <p class="meta" style="margin:0 0 12px">Sorted by views (up to 439M). Filter by vibe, open any real Instagram Reel to study its 0–3s hook, and shoot your own hatke version.</p>
+      <h2 style="margin:0 0 6px;font-size:16px">👁️ Gemini 2.5 Flash Video Watcher (Score Any Reel 0–3s Hook)</h2>
+      <p class="meta" style="margin:0 0 10px">Paste any Instagram Reel, YouTube Short, or TikTok URL. Charcha temporarily grabs 5 rapid 0–3s frames, Gemini watches &amp; scores the hook out of 100, writes a hatke Winniee resin jewellery recreation idea, and deletes the temp clip.</p>
+      <div class="row">
+        <input id="watchUrl" type="text" placeholder="https://www.instagram.com/reel/..." style="flex:1;min-width:240px">
+        <button class="btn" id="watchBtn">Watch &amp; Score with Gemini</button>
+      </div>
+      <div id="watchResult"></div>
+    </div>
+
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">1,729+ Viral Hook Reels Swipe File (Fresh High-Outliers + Scouted IG)</h2>
+      <p class="meta" style="margin:0 0 12px">Combines 1,474 fresh high-outlier viral hooks (100K–50M+ views), 255 IG viral reels, and any live Instagram Reels scouted via <code>npm run flow:scout</code>.</p>
       <div class="toolbar">
-        <select id="refHookTag"><option value="all">All vibes</option></select>
-        <input id="refHookSearch" type="search" placeholder="Search hook text or @account..." style="flex:1;min-width:180px">
+        <select id="refHookPlatform">
+          <option value="all">All Platforms (1,729+)</option>
+          <option value="scored">👁️ Gemini-Scored Only</option>
+          <option value="instagram">Instagram Only</option>
+          <option value="tiktok">High-Outlier Short-Form (1,474)</option>
+        </select>
+        <select id="refHookTag"><option value="all">All archetypes</option></select>
+        <input id="refHookSearch" type="search" placeholder="Search hook text, idea, or @account..." style="flex:1;min-width:180px">
         <span class="meta" id="refHookCount">Loading...</span>
       </div>
       <div class="grid" id="refHookGrid"></div>
@@ -452,11 +468,30 @@ $('#hookFile')?.addEventListener('change', (e) => {
   reader.readAsDataURL(file);
 });
 
+$('#watchBtn')?.addEventListener('click', async () => {
+  const url = $('#watchUrl').value.trim();
+  if (!url) return toast('Paste a Reel/Short URL first');
+  const btn = $('#watchBtn');
+  btn.disabled = true; btn.textContent = 'Watching 0–3s frames...';
+  $('#watchResult').innerHTML = '';
+  try {
+    const { record } = await api('/api/flow/watch-hook', { body: { url } });
+    $('#watchResult').innerHTML = `<pre class="preview"><strong>Score: ${record.aiScore}/100 · ${record.tag} (Peak cut @ ${record.peakCutSec}s)</strong>\nVisual 0–3s: ${record.hook}\nWhy it works: ${record.whyItWorks}\n\nHatke Winniee Idea:\n${record.winnieeHatkeIdea}</pre>`;
+    toast(`Scored ${record.aiScore}/100 and saved to Swipe File!`);
+    loadRefHooks();
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Watch & Score with Gemini';
+  }
+});
+
 const fmtViews = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : String(n || 0);
 async function loadRefHooks() {
+  const platform = $('#refHookPlatform')?.value || 'all';
   const tag = $('#refHookTag')?.value || 'all';
   const q = $('#refHookSearch')?.value || '';
-  const data = await api(`/api/flow/reference-hooks?${new URLSearchParams({ tag, q })}`);
+  const data = await api(`/api/flow/reference-hooks?${new URLSearchParams({ platform, tag, q, limit: '120' })}`);
   const sel = $('#refHookTag');
   if (sel && sel.options.length <= 1 && data.tags?.length) {
     for (const t of data.tags) {
@@ -465,20 +500,22 @@ async function loadRefHooks() {
       sel.appendChild(o);
     }
   }
-  $('#refHookCount').textContent = `${data.total} viral reels`;
+  $('#refHookCount').textContent = `${data.total} shown (${data.catalogTotal} total)`;
   const grid = $('#refHookGrid');
   grid.innerHTML = data.items.map((r) => `
     <div class="card">
       <div class="card-body">
-        <div class="meta" style="display:flex;justify-content:space-between"><strong>${fmtViews(r.views)} views</strong><span>${r.tag || ''}</span></div>
+        <div class="meta" style="display:flex;justify-content:space-between"><strong>${r.aiScore ? `👁️ ${r.aiScore}/100` : `${fmtViews(r.views)} views`}</strong><span>${r.tag || ''}</span></div>
         <div class="card-title">${String(r.hook || '(no caption)').replace(/</g, '&lt;')}</div>
-        <div class="meta">@${r.account || 'creator'}</div>
+        ${r.winnieeHatkeIdea ? `<div class="meta" style="color:var(--accent)"><strong>Hatke:</strong> ${String(r.winnieeHatkeIdea).replace(/</g, '&lt;')}</div>` : ''}
+        <div class="meta">${r.platform || ''}${r.account ? ` · @${r.account}` : ''}${r.outlier ? ` · ${r.outlier}x outlier` : ''}</div>
         <div class="card-actions">
-          <a class="btn mini" style="text-decoration:none;text-align:center;flex:1" href="${r.url}" target="_blank" rel="noopener">Watch Reel ↗</a>
+          <a class="btn mini" style="text-decoration:none;text-align:center;flex:1" href="${r.url}" target="_blank" rel="noopener">Watch Video ↗</a>
         </div>
       </div>
     </div>`).join('');
 }
+$('#refHookPlatform')?.addEventListener('change', loadRefHooks);
 $('#refHookTag')?.addEventListener('change', loadRefHooks);
 let refTimer;
 $('#refHookSearch')?.addEventListener('input', () => { clearTimeout(refTimer); refTimer = setTimeout(loadRefHooks, 200); });
