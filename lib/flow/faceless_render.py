@@ -1,0 +1,247 @@
+"""Render a 20-28s faceless 9:16 Winniee product ad from a local manifest. Zero network calls."""
+import array
+import functools
+import json
+import math
+import subprocess as sp
+import sys
+import tempfile
+import wave
+from pathlib import Path
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+
+manifest_path = Path(sys.argv[1])
+cfg = json.loads(manifest_path.read_text('utf8'))
+out_dir = Path(cfg['outDir'])
+ffmpeg = cfg['ffmpeg']
+fonts_dir = Path(__file__).resolve().parents[2] / 'web/fonts'
+
+W, H, FPS = 720, 1280, 24
+PALETTES = {
+    'sunroom': ('#193529', '#fff6df', '#efffce'),
+    'nocturne': ('#240d1d', '#fff6df', '#ffe2ff'),
+    'tide': ('#052336', '#fff6df', '#aaf6ff'),
+    'haldi': ('#3b1706', '#fff6df', '#ffe187'),
+    'bloom': ('#281024', '#fff6df', '#ffd6ea'),
+}
+shade, cream, theme = PALETTES.get(cfg.get('style', 'sunroom'), PALETTES['sunroom'])
+
+def ease(v):
+    return (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
+
+@functools.cache
+def load_font(size, weight):
+    name = 'jost-latin-wght-normal' if weight else 'cormorant-garamond-latin-wght-italic'
+    f = ImageFont.truetype(str(fonts_dir / f'{name}.woff2'), size)
+    try:
+        f.set_variation_by_axes([weight or 650])
+    except Exception:
+        pass
+    return f
+
+def draw_text(d, y, s, size, color=cream, weight=540, x=360, limit=610):
+    if not s:
+        return
+    while size > 18 and d.textlength(s, font=load_font(size, weight)) > limit:
+        size -= 2
+    d.text((x, y), s, anchor='mm', font=load_font(size, weight), fill=color)
+
+def cover_crop(im, zoom=1.0, cx=0.5, cy=0.5):
+    scale = min(im.width / W, im.height / H) / max(0.5, zoom)
+    cw, ch = W * scale, H * scale
+    left = max(0.0, min(im.width - cw, cx * im.width - cw / 2))
+    top = max(0.0, min(im.height - ch, cy * im.height - ch / 2))
+    return im.resize((W, H), Image.Resampling.BICUBIC, (left, top, left + cw, top + ch))
+
+def make_music_bed(path, duration, style_key):
+    sr = 44100
+    chords = {
+        'sunroom': [62, 69, 74, 78, 81, 78, 74, 69],
+        'nocturne': [57, 64, 69, 72, 76, 72, 69, 64],
+        'tide': [60, 67, 74, 76, 79, 76, 74, 67],
+        'haldi': [62, 66, 69, 74, 78, 74, 69, 66],
+        'bloom': [60, 64, 67, 72, 76, 72, 67, 64],
+    }
+    notes = chords.get(style_key, chords['sunroom'])
+    total = int(sr * (duration + 1))
+    buf = [0.0] * total
+    step = int(sr * 0.75)
+    n_steps = max(1, total // step)
+    for b in range(n_steps):
+        midi = notes[b % len(notes)]
+        start = b * step
+        for key, gain in [(midi, 0.14), (midi - 12, 0.08 if b % 2 == 0 else 0.0)]:
+            if not gain:
+                continue
+            freq = math.tau * 440.0 * (2 ** ((key - 69) / 12))
+            span = min(int(sr * 1.8), total - start)
+            for j in range(span):
+                t = j / sr
+                env = min(1.0, t * 40.0) * math.exp(-1.9 * t)
+                buf[start + j] += gain * env * (math.sin(freq * t) + 0.18 * math.sin(freq * 2.002 * t))
+    with wave.open(str(path), 'wb') as out:
+        out.setparams((2, 2, sr, 0, 'NONE', ''))
+        samples = array.array(
+            'h',
+            (
+                max(-32000, min(32000, int(26000 * min(1.0, (total - i) / 22050.0) * v)))
+                for i, s in enumerate(buf)
+                for v in (s, 0.9 * s + 0.14 * buf[max(0, i - 6615)])
+            ),
+        )
+        out.writeframes(samples.tobytes())
+
+def probe_duration(path):
+    ffprobe = str(Path(ffmpeg).with_name('ffprobe' + Path(ffmpeg).suffix))
+    try:
+        out = sp.check_output(
+            [ffprobe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', str(path)],
+            text=True,
+        ).strip()
+        return max(1.0, float(out))
+    except Exception:
+        return 4.5
+
+beats = cfg['beats']
+audio_files = cfg['audioClips']
+starts = []
+cursor = 0.25
+for idx, beat in enumerate(beats):
+    starts.append(cursor)
+    clip_dur = probe_duration(audio_files[idx]) if idx < len(audio_files) else float(beat.get('durationSec', 4.5))
+    beat_dur = max(float(beat.get('durationSec', 4.5)), clip_dur + 0.55)
+    cursor += beat_dur
+duration = max(21.0, min(29.0, math.ceil(cursor + 2.4)))
+
+product_im = Image.open(cfg['productImage']).convert('RGB')
+styled_im = Image.open(cfg.get('styledImage') or cfg['productImage']).convert('RGB')
+backdrops = []
+for b_path in cfg.get('backgroundImages', []):
+    if b_path and Path(b_path).exists():
+        backdrops.append(Image.open(b_path).convert('RGB'))
+    else:
+        backdrops.append(None)
+
+mask = Image.new('L', (1, H))
+mask.putdata([round(228 * ease((y - 740) / 340) + 60 * ease((190 - y) / 190)) for y in range(H)])
+mask = mask.resize((W, H))
+
+def editorial_backdrop(idx, t):
+    base = Image.new('RGB', (180, 320), shade)
+    d = ImageDraw.Draw(base, 'RGBA')
+    for k in range(8):
+        x = (35 + k * 47 + 16 * math.sin(t * 0.6 + k + idx)) % 180
+        y = (40 + k * 63 + 18 * math.cos(t * 0.5 + k)) % 320
+        r = 26 + (k % 3) * 14
+        d.ellipse((x - r, y - r, x + r, y + r), fill=theme + '24')
+    return base.filter(ImageFilter.GaussianBlur(14)).resize((W, H), Image.Resampling.BICUBIC)
+
+with tempfile.TemporaryDirectory() as tmp_str:
+    tmp = Path(tmp_str)
+    music_path = Path(cfg['musicPath']) if cfg.get('musicPath') and Path(cfg['musicPath']).exists() else tmp / 'bed.wav'
+    if not music_path.exists():
+        make_music_bed(music_path, duration, cfg.get('style', 'sunroom'))
+
+    mix_wav = tmp / 'mix.wav'
+    inputs = ['-i', str(music_path)]
+    filters = [
+        f'[0:a]loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
+    ]
+    labels = ['[m]']
+    for i, afile in enumerate(audio_files):
+        inputs += ['-i', str(afile)]
+        ms = round(starts[i] * 1000)
+        filters.append(f'[{i + 1}:a]highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aresample=44100,adelay={ms}:all=1[v{i}]')
+        labels.append(f'[v{i}]')
+    filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0")
+    sp.run(
+        [ffmpeg, '-v', 'error', '-y'] + inputs + ['-filter_complex', ';'.join(filters), '-t', f'{duration:.2f}', '-ac', '2', '-ar', '44100', str(mix_wav)],
+        check=True,
+    )
+
+    flow_frames = []
+    flow_clip = cfg.get('flowRevealClip')
+    if flow_clip and Path(flow_clip).exists():
+        offset = max(0.0, float(cfg.get('flowRevealOffset', 0.0)))
+        rev = ',reverse' if cfg.get('reverseFlowReveal', True) else ''
+        start_f = round(offset * FPS)
+        end_f = start_f + 4 * FPS
+        sp.run(
+            [
+                ffmpeg, '-v', 'error', '-y', '-i', str(flow_clip),
+                '-vf', f'fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}{rev},trim=start_frame={start_f}:end_frame={end_f},setpts=PTS-STARTPTS',
+                '-q:v', '2', str(tmp / 'fl%03d.jpg'),
+            ],
+            check=True,
+        )
+        flow_frames = sorted(tmp.glob('fl*.jpg'))
+
+    reel_path = out_dir / 'reel.mp4'
+    cover_path = out_dir / 'cover.jpg'
+    proc = sp.Popen(
+        [
+            ffmpeg, '-v', 'error', '-y',
+            '-f', 'rawvideo', '-s', f'{W}x{H}', '-pix_fmt', 'rgb24', '-r', str(FPS), '-i', '-',
+            '-i', str(mix_wav),
+            '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
+            str(reel_path),
+        ],
+        stdin=sp.PIPE,
+    )
+
+    total_frames = int(round(duration * FPS))
+    end_card_start = duration - 2.35
+    cover_saved = False
+
+    for fr in range(total_frames):
+        t = fr / FPS
+        beat_idx = 0
+        for i, st in enumerate(starts):
+            if t >= st:
+                beat_idx = i
+        beat = beats[beat_idx]
+        beat_start = starts[beat_idx]
+        beat_end = starts[beat_idx + 1] if beat_idx + 1 < len(starts) else end_card_start
+        dt = max(0.0, t - beat_start)
+        prog = ease(dt / max(0.5, beat_end - beat_start))
+        kind = beat.get('visualKind', 'background')
+
+        if t >= end_card_start:
+            im = cover_crop(styled_im, 1.06 + 0.06 * ease((t - end_card_start) / 2.35), 0.5, 0.5)
+            im = ImageEnhance.Brightness(im).enhance(0.92)
+            im.paste(shade, (0, 0, W, H), mask)
+            d = ImageDraw.Draw(im)
+            draw_text(d, 916, 'W I N N I E E', 26, theme, 580)
+            draw_text(d, 994, cfg.get('title', 'Winniee'), 72, cream, 0, limit=590)
+            draw_text(d, 1094, cfg.get('tagline', 'Preserved real botanicals in resin.'), 28, cream, 460, limit=580)
+        else:
+            if kind == 'flow_reveal' and flow_frames:
+                fi = min(len(flow_frames) - 1, int(dt * FPS))
+                im = Image.open(flow_frames[fi]).convert('RGB')
+            elif kind == 'product':
+                im = cover_crop(product_im, 1.08 + 0.16 * prog, 0.5, 0.52 - 0.04 * prog)
+            elif kind == 'styled':
+                im = cover_crop(styled_im, 1.04 + 0.12 * prog, 0.48 + 0.04 * prog, 0.5)
+            else:
+                bg_im = backdrops[beat_idx] if beat_idx < len(backdrops) else None
+                if bg_im is not None:
+                    im = cover_crop(bg_im, 1.04 + 0.10 * prog, 0.5, 0.5)
+                else:
+                    im = editorial_backdrop(beat_idx, t)
+
+            im.paste(shade, (0, 0, W, H), mask)
+            d = ImageDraw.Draw(im)
+            draw_text(d, 916, beat.get('captionTop', ''), 40, cream, 510)
+            draw_text(d, 991 + 12 * (1 - ease(dt / 0.28)), beat.get('captionBottom', ''), 74, theme, 0, limit=596)
+            draw_text(d, 1102, 'W I N N I E E', 22, cream, 580)
+
+        if not cover_saved and fr >= int(total_frames * 0.78):
+            im.save(cover_path, quality=92)
+            cover_saved = True
+
+        proc.stdin.write(im.tobytes())
+
+    proc.stdin.close()
+    if proc.wait() != 0:
+        raise RuntimeError('faceless_render.py ffmpeg encoding failed')
