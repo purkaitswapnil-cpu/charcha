@@ -9,8 +9,11 @@ import { spawnSync } from 'node:child_process';
 import { ffmpeg } from '../lib/paths.mjs';
 import { loadCharacters, loadSelectors } from '../lib/flow/config.mjs';
 import { loadCatalog, pickJewellery } from '../lib/flow/catalog.mjs';
-import { extractJson, generateScript, reviseScript, validateScript } from '../lib/flow/scriptwriter.mjs';
+import { listCharacterAssets, resolveSceneAttachments, saveCharacterImage } from '../lib/flow/characters.mjs';
+import { adaptUserScript, extractJson, generateScript, reviseScript, validateScript } from '../lib/flow/scriptwriter.mjs';
+import { lovedIds, setStage, toggleLove } from '../lib/flow/shortlist.mjs';
 import { createJob, getJob, isDailyDue, listJobs, readState, updateJob, writeState } from '../lib/flow/store.mjs';
+import { FLOW_API } from '../lib/flow/studio-api.mjs';
 import { stitchClips } from '../lib/flow/driver.mjs';
 import { publishFlowReel } from '../lib/flow/publisher.mjs';
 import { generateAndReviewScript, reviewRenderedVideo } from '../lib/flow/reviewer.mjs';
@@ -385,4 +388,75 @@ test('post-render visual QC extracts keyframes with ffmpeg and sends reference +
   assert.equal(qc.passed, false);
   assert.equal(qc.score, 5);
   assert.match(qc.issues[0], /distorted/i);
+});
+
+test('shortlist love-react curates manufacturing pool and prioritizes shortlisted renders for promos', (t) => {
+  withTempFlowDirs(t);
+  const res1 = toggleLove('w-rose-earrings', { loved: true });
+  assert.equal(res1.loved, true);
+  assert.deepEqual(lovedIds(), ['w-rose-earrings']);
+
+  setStage('w-rose-earrings', 'in_production');
+  const items = [
+    { id: 'w-rose-earrings', brand: 'winniee', group: 'new', name: 'Rose Earrings', category: 'earrings', colours: ['pink'], text: '', photos: [{ kind: 'product', src: '/new/r.webp', url: 'https://x/r.webp', thumbUrl: 'https://x/r-s.webp' }] },
+    { id: 'w-other-ring', brand: 'winniee', group: 'new', name: 'Other Ring', category: 'rings', colours: ['gold'], text: '', photos: [{ kind: 'product', src: '/new/o.webp', url: 'https://x/o.webp', thumbUrl: 'https://x/o-s.webp' }] },
+  ];
+  const picked = pickJewellery(items, { brand: 'winniee', shortlistIds: lovedIds(), random: () => 0.99 });
+  assert.equal(picked.id, 'w-rose-earrings');
+  assert.equal(picked.shortlisted, true);
+
+  const res2 = toggleLove('w-rose-earrings');
+  assert.equal(res2.loved, false);
+  assert.equal(lovedIds().length, 0);
+});
+
+test('character portrait locker auto-attaches Nisha, Sashi, and product render per scene', (t) => {
+  const dir = withTempFlowDirs(t);
+  saveCharacterImage('Nisha', Buffer.from([137, 80, 78, 71]), '.png');
+  saveCharacterImage('Sashi', Buffer.from([137, 80, 78, 71]), '.png');
+  const prod = path.join(dir, 'product.png');
+  fs.writeFileSync(prod, Buffer.from([137, 80, 78, 71]));
+
+  const assets = listCharacterAssets();
+  assert.equal(assets.every((a) => a.hasImage), true);
+
+  const atts = resolveSceneAttachments(
+    { characters: ['Nisha', 'Sashi'], useProductImage: true },
+    { productImagePath: prod, script: { jewellery: { name: 'Rose Studs' } } },
+  );
+  assert.deepEqual(atts.map((a) => a.label), ['Nisha', 'Sashi', 'Rose Studs']);
+});
+
+test('bring-your-own-script adapts custom Hindi dialogue and standalone reels skip serial memory', async (t) => {
+  withTempFlowDirs(t);
+  const { server, url } = await startMockServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({
+      candidates: [{
+        content: {
+          parts: [{
+            text: JSON.stringify({
+              title: 'मेरी अपनी स्क्रिप्ट',
+              hook: 'हुक',
+              caption: 'कैप्शन #Winniee',
+              scenes: [{ sceneNumber: 1, durationSec: 7, characters: ['Nisha', 'Sashi'], useProductImage: false, visualPrompt: 'Warm vertical shot.', dialogueHindi: 'निशा: मेरी असली लाइन।' }],
+            }),
+          }],
+        },
+      }],
+    }));
+  });
+  t.after(() => server.close());
+
+  const cfg = { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url };
+  const adapted = await adaptUserScript({ rawScript: 'निशा: मेरी असली लाइन।', mode: 'exact', cfg });
+  assert.equal(adapted.scenes[0].dialogueHindi, 'निशा: मेरी असली लाइन।');
+
+  const standaloneJob = createJob({ kind: 'adhoc', canon: false, scriptSource: 'user_exact', script: adapted });
+  const story = await recordEpisodeMemory(standaloneJob, { cfg });
+  assert.equal(story.episodeNumber, 0);
+
+  const stateRes = await FLOW_API['GET flow/state']();
+  assert.equal(stateRes.jobs.length, 1);
+  assert.equal(stateRes.jobs[0].canon, false);
 });

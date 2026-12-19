@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charcha — Flow Studio (Nisha & Sashi)</title>
+<style>
+  :root { --bg: #f6f2e9; --card: #fffdf8; --ink: #2b2723; --muted: #766d63; --accent: #173d35; --heart: #d93848; --line: #e4dccd; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--ink); }
+  header { position: sticky; top: 0; z-index: 20; background: var(--accent); color: #f6f2e9; padding: 12px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: 0.2px; }
+  header a { color: #e5d8b8; text-decoration: none; font-size: 13px; }
+  .tabs { display: flex; gap: 6px; }
+  .tab { border: 0; background: rgba(255,255,255,0.14); color: #fff; padding: 7px 14px; border-radius: 999px; cursor: pointer; font: inherit; font-weight: 600; font-size: 13px; }
+  .tab.active { background: #f6f2e9; color: var(--accent); }
+  main { max-width: 1200px; margin: 0 auto; padding: 18px; }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  input[type="search"], input[type="text"], select, textarea { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
+  .btn { border: 0; background: var(--accent); color: #fff; padding: 9px 14px; border-radius: 10px; cursor: pointer; font: inherit; font-weight: 600; font-size: 13px; }
+  .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn.heart { background: var(--heart); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; position: relative; user-select: none; }
+  .card.loved { border-color: var(--heart); box-shadow: 0 0 0 2px rgba(217,56,72,0.15); }
+  .thumb-wrap { position: relative; aspect-ratio: 1; background: #ede7db; cursor: pointer; overflow: hidden; }
+  .thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .heart-pop { position: absolute; inset: 0; display: grid; place-items: center; font-size: 56px; pointer-events: none; opacity: 0; transform: scale(0.5); transition: all 0.25s ease; }
+  .heart-pop.show { opacity: 1; transform: scale(1.15); }
+  .love-btn { position: absolute; top: 8px; right: 8px; width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgba(255,255,255,0.92); cursor: pointer; font-size: 17px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0,0,0,0.15); }
+  .card-body { padding: 10px 11px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .card-title { font-weight: 600; font-size: 13px; line-height: 1.3; }
+  .meta { font-size: 12px; color: var(--muted); }
+  .card-actions { display: flex; gap: 6px; margin-top: auto; padding-top: 4px; align-items: center; }
+  .card-actions select { padding: 4px 6px; font-size: 11px; border-radius: 7px; flex: 1; }
+  .card-actions .mini { padding: 5px 8px; font-size: 11px; border-radius: 7px; }
+  .pager { display: flex; gap: 10px; align-items: center; justify-content: center; margin-top: 18px; }
+  .box { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  .pill-group { display: inline-flex; background: #ece5d8; padding: 3px; border-radius: 10px; gap: 3px; }
+  .pill-group button { border: 0; background: transparent; padding: 7px 12px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 13px; font-weight: 600; color: var(--muted); }
+  .pill-group button.active { background: var(--card); color: var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+  label.field { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 5px; }
+  textarea { width: 100%; min-height: 130px; resize: vertical; }
+  .chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; }
+  .char-img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 10px; background: #e9e2d4; display: block; margin-bottom: 10px; }
+  .ep { border-left: 3px solid var(--accent); padding: 6px 12px; margin-bottom: 10px; background: #faf6ed; border-radius: 0 10px 10px 0; }
+  pre.preview { white-space: pre-wrap; background: #faf6ed; padding: 14px; border-radius: 10px; border: 1px solid var(--line); font: 13px/1.5 system-ui; }
+  #toast { position: fixed; bottom: 18px; right: 18px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 50; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Flow Studio · Nisha &amp; Sashi</h1>
+    <a href="/">← Back to Charcha</a>
+  </div>
+  <div class="tabs">
+    <button class="tab active" data-tab="renders">❤️ 2.4k Renders (<span id="loveCount">0</span>)</button>
+    <button class="tab" data-tab="create">🎬 Create Reel</button>
+    <button class="tab" data-tab="characters">👥 Characters &amp; Serial</button>
+  </div>
+</header>
+
+<main>
+  <section id="tab-renders" class="panel active">
+    <div class="toolbar">
+      <div class="pill-group" id="filterPills">
+        <button class="active" data-filter="all">All Renders</button>
+        <button data-filter="shortlisted">❤️ Shortlisted (Final)</button>
+      </div>
+      <select id="catSelect"><option value="">All categories</option></select>
+      <input id="searchBox" type="search" placeholder="Search colour, flower, piece..." style="flex:1;min-width:180px">
+      <span class="meta" id="catalogStats">Loading...</span>
+    </div>
+    <p class="meta" style="margin-top:0">Double-tap any render (or tap ❤️) to shortlist pieces you plan to manufacture. Promo reels automatically pull from your ❤️ Shortlist first.</p>
+    <div class="grid" id="renderGrid"></div>
+    <div class="pager">
+      <button class="btn ghost" id="prevPage">← Prev</button>
+      <span class="meta" id="pageInfo">Page 1</span>
+      <button class="btn ghost" id="nextPage">Next →</button>
+    </div>
+  </section>
+
+  <section id="tab-create" class="panel">
+    <div class="box">
+      <div class="row">
+        <div>
+          <div class="meta" style="margin-bottom:4px">Script source</div>
+          <div class="pill-group" id="modePills">
+            <button class="active" data-mode="ai">AI writes script</button>
+            <button data-mode="user">Paste my own script</button>
+          </div>
+        </div>
+        <div>
+          <div class="meta" style="margin-bottom:4px">Serial continuity</div>
+          <div class="pill-group" id="canonPills">
+            <button class="active" data-canon="true">Canon (merge into serial)</button>
+            <button data-canon="false">Standalone reel</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="aiInputs">
+        <label class="field" for="topicInput">Episode idea or theme (leave blank for AI to invent)</label>
+        <input id="topicInput" type="text" placeholder="e.g., Sashi accidentally drops Nisha's dried marigold petals" style="width:100%">
+      </div>
+
+      <div id="userInputs" style="display:none">
+        <div class="row" style="margin-top:8px">
+          <div class="pill-group" id="polishPills">
+            <button class="active" data-polish="exact">Keep my Hindi dialogue exact</button>
+            <button data-polish="polish">Light polish</button>
+          </div>
+        </div>
+        <label class="field" for="customScript">Your Hindi script or scene beats</label>
+        <textarea id="customScript" placeholder="निशा: प्रोफेसर, हर चीज़ किताबों में नहीं मिलती...&#10;शशि: और हर फूल किताब में दबाया नहीं जाता, निशा।"></textarea>
+      </div>
+
+      <label class="field" for="productSelect">Feature a Winniee jewellery piece (optional)</label>
+      <div class="row">
+        <select id="productSelect" style="flex:1;min-width:240px">
+          <option value="">No product promo (story only)</option>
+          <option value="__auto__">Auto-pick from ❤️ Shortlist</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="sendTg" checked> Send draft to Telegram</label>
+      </div>
+
+      <button class="btn" id="createBtn">Generate Draft &amp; Run AI Review</button>
+      <div id="draftResult" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <section id="tab-characters" class="panel">
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">Character Reference Portraits (auto-attached in Google Flow)</h2>
+      <p class="meta" style="margin:0 0 14px">Upload one clear portrait each for Nisha and Sashi from your Google Flow project. The Playwright driver automatically attaches the right portraits for every scene.</p>
+      <div class="chars" id="charGrid"></div>
+    </div>
+
+    <div class="box">
+      <h2 style="margin:0 0 6px;font-size:16px">Nisha &amp; Sashi Serial Timeline</h2>
+      <p class="meta" id="storyArc"></p>
+      <div id="episodeList"></div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script type="module">
+const $ = (s) => document.querySelector(s);
+const toast = (msg) => { const el = $('#toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('show'), 2400); };
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, opts.body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(opts.body) } : {});
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
+};
+
+let state = { filter: 'all', category: '', q: '', page: 1, pages: 1, mode: 'ai', canon: true, scriptMode: 'exact', selectedProduct: '' };
+
+document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click', () => {
+  document.querySelectorAll('.tab').forEach((b) => b.classList.remove('active'));
+  document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+  btn.classList.add('active');
+  $(`#tab-${btn.dataset.tab}`).classList.add('active');
+  if (btn.dataset.tab === 'characters' || btn.dataset.tab === 'create') loadStudioState();
+}));
+
+async function loadCatalogPage() {
+  const params = new URLSearchParams({ filter: state.filter, category: state.category, q: state.q, page: String(state.page), limit: '48' });
+  const data = await api(`/api/flow/catalog?${params}`);
+  state.pages = data.pages;
+  $('#loveCount').textContent = data.shortlistCount;
+  $('#catalogStats').textContent = `${data.total} renders shown · ${data.shortlistCount} shortlisted`;
+  $('#pageInfo').textContent = `Page ${data.page} of ${data.pages}`;
+  $('#prevPage').disabled = data.page <= 1;
+  $('#nextPage').disabled = data.page >= data.pages;
+
+  const catSel = $('#catSelect');
+  if (catSel.options.length <= 1 && data.categories.length) {
+    for (const c of data.categories) {
+      const o = document.createElement('option');
+      o.value = c; o.textContent = c;
+      catSel.appendChild(o);
+    }
+  }
+
+  const grid = $('#renderGrid');
+  grid.innerHTML = '';
+  for (const item of data.items) {
+    const card = document.createElement('div');
+    card.className = `card${item.loved ? ' loved' : ''}`;
+    card.innerHTML = `
+      <div class="thumb-wrap" title="Double-tap to shortlist">
+        <img loading="lazy" src="${item.thumbUrl}" alt="${item.name}">
+        <div class="heart-pop">❤️</div>
+        <button class="love-btn" title="Shortlist for manufacturing">${item.loved ? '❤️' : '🤍'}</button>
+      </div>
+      <div class="card-body">
+        <div class="card-title">${item.name}</div>
+        <div class="meta">${item.category}${item.colours.length ? ' · ' + item.colours.slice(0, 3).join(', ') : ''}</div>
+        <div class="card-actions">
+          ${item.loved ? `<select class="stage-sel">
+            <option value="shortlisted" ${item.stage === 'shortlisted' ? 'selected' : ''}>Shortlisted</option>
+            <option value="in_production" ${item.stage === 'in_production' ? 'selected' : ''}>In Production</option>
+            <option value="live" ${item.stage === 'live' ? 'selected' : ''}>Live Stock</option>
+          </select>` : ''}
+          <button class="btn ghost mini promo-btn">Promo Reel</button>
+        </div>
+      </div>`;
+
+    const doToggle = async (forceLove) => {
+      const res = await api('/api/flow/shortlist', { body: { id: item.id, ...(typeof forceLove === 'boolean' ? { loved: forceLove } : {}) } });
+      item.loved = res.loved;
+      item.stage = res.entry?.stage || null;
+      $('#loveCount').textContent = res.count;
+      if (res.loved) {
+        const pop = card.querySelector('.heart-pop');
+        pop.classList.add('show');
+        setTimeout(() => pop.classList.remove('show'), 450);
+      }
+      toast(res.loved ? `Shortlisted "${item.name}" ❤️` : `Removed "${item.name}" from shortlist`);
+      loadCatalogPage();
+    };
+
+    card.querySelector('.thumb-wrap').addEventListener('dblclick', () => doToggle(true));
+    card.querySelector('.love-btn').addEventListener('click', (e) => { e.stopPropagation(); doToggle(); });
+    card.querySelector('.stage-sel')?.addEventListener('change', async (e) => {
+      await api('/api/flow/shortlist', { body: { id: item.id, stage: e.target.value, onlyStage: true } });
+      toast(`Marked "${item.name}" as ${e.target.value.replace('_', ' ')}`);
+    });
+    card.querySelector('.promo-btn').addEventListener('click', () => {
+      state.selectedProduct = item.id;
+      const sel = $('#productSelect');
+      if (![...sel.options].some((o) => o.value === item.id)) {
+        const o = document.createElement('option');
+        o.value = item.id; o.textContent = `${item.loved ? '❤️ ' : ''}${item.name} (${item.category})`;
+        sel.appendChild(o);
+      }
+      sel.value = item.id;
+      document.querySelector('.tab[data-tab="create"]').click();
+      toast(`Selected "${item.name}" for promo reel`);
+    });
+    grid.appendChild(card);
+  }
+}
+
+$('#filterPills').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#filterPills').querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+  b.classList.add('active');
+  state.filter = b.dataset.filter; state.page = 1;
+  loadCatalogPage();
+});
+$('#catSelect').addEventListener('change', (e) => { state.category = e.target.value; state.page = 1; loadCatalogPage(); });
+let searchTimer;
+$('#searchBox').addEventListener('input', (e) => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { state.q = e.target.value; state.page = 1; loadCatalogPage(); }, 250); });
+$('#prevPage').addEventListener('click', () => { if (state.page > 1) { state.page--; loadCatalogPage(); } });
+$('#nextPage').addEventListener('click', () => { if (state.page < state.pages) { state.page++; loadCatalogPage(); } });
+
+$('#modePills').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#modePills').querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+  b.classList.add('active');
+  state.mode = b.dataset.mode;
+  $('#aiInputs').style.display = state.mode === 'ai' ? '' : 'none';
+  $('#userInputs').style.display = state.mode === 'user' ? '' : 'none';
+});
+$('#canonPills').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#canonPills').querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+  b.classList.add('active');
+  state.canon = b.dataset.canon === 'true';
+});
+$('#polishPills').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  $('#polishPills').querySelectorAll('button').forEach((x) => x.classList.remove('active'));
+  b.classList.add('active');
+  state.scriptMode = b.dataset.polish;
+});
+
+$('#createBtn').addEventListener('click', async () => {
+  const btn = $('#createBtn');
+  btn.disabled = true; btn.textContent = 'Generating & Reviewing...';
+  $('#draftResult').innerHTML = '';
+  try {
+    const prodVal = $('#productSelect').value;
+    const res = await api('/api/flow/create', {
+      body: {
+        mode: state.mode,
+        canon: state.canon,
+        topic: $('#topicInput').value,
+        userScript: $('#customScript').value,
+        scriptMode: state.scriptMode,
+        productId: prodVal && prodVal !== '__auto__' ? prodVal : '',
+        forcePromo: prodVal === '__auto__',
+        sendToTelegram: $('#sendTg').checked,
+      },
+    });
+    const j = res.job;
+    const rev = j.review ? `AI Review: ${j.review.overall}/10 — ${j.review.notes}` : '';
+    const scenes = j.script.scenes.map((s) => `Scene ${s.sceneNumber} (${s.characters.join(', ')}${s.useProductImage ? ' + Product' : ''}):\n${s.dialogueHindi}\n[Flow prompt] ${s.visualPrompt}`).join('\n\n');
+    $('#draftResult').innerHTML = `<pre class="preview"><strong>${j.script.title}</strong> (${j.canon ? 'Canon Serial' : 'Standalone'})\n${rev}\n\n${scenes}\n\nCaption:\n${j.script.caption}</pre>`;
+    toast('Draft ready! Check Telegram to approve.');
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Generate Draft & Run AI Review';
+  }
+});
+
+async function loadStudioState() {
+  const data = await api('/api/flow/state');
+  $('#loveCount').textContent = data.shortlistCount;
+  const charGrid = $('#charGrid');
+  charGrid.innerHTML = '';
+  for (const c of data.characters) {
+    const card = document.createElement('div');
+    card.className = 'box';
+    card.style.marginBottom = '0';
+    card.innerHTML = `
+      ${c.imageUrl ? `<img class="char-img" src="${c.imageUrl}" alt="${c.name}">` : `<div class="char-img" style="display:grid;place-items:center;color:var(--muted)">No portrait uploaded yet</div>`}
+      <strong>${c.name}</strong>
+      <p class="meta" style="margin:4px 0 10px">${c.description}</p>
+      <label class="btn ghost" style="display:inline-block;font-size:12px">
+        ${c.hasImage ? 'Replace Portrait' : 'Upload Portrait'}
+        <input type="file" accept="image/png,image/jpeg,image/webp" style="display:none">
+      </label>`;
+    card.querySelector('input[type="file"]').addEventListener('change', (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          await api('/api/flow/character-image', { body: { name: c.name, dataUrl: reader.result } });
+          toast(`Saved ${c.name}'s reference portrait!`);
+          loadStudioState();
+        } catch (err) { toast(err.message); }
+      };
+      reader.readAsDataURL(file);
+    });
+    charGrid.appendChild(card);
+  }
+
+  $('#storyArc').textContent = `Episode count: ${data.story.episodeNumber} · Arc: ${data.story.relationshipArc}`;
+  const epList = $('#episodeList');
+  epList.innerHTML = data.story.episodes.length
+    ? data.story.episodes.slice().reverse().map((ep) => `<div class="ep"><strong>Ep ${ep.ep}: ${ep.title}</strong> (${ep.date})<div class="meta">${ep.summary}</div><div class="meta">Beat: ${ep.relationshipBeat}${ep.productFeatured ? ` · Piece: ${ep.productFeatured}` : ''}</div></div>`).join('')
+    : '<p class="meta">No canon episodes recorded yet. Approve your first Canon reel to start Episode 1.</p>';
+}
+
+loadCatalogPage();
+loadStudioState();
+</script>
+</body>
+</html>
