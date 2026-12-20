@@ -132,6 +132,7 @@
           <option value="edge">Edge Hindi (free)</option>
           <option value="local_tone">Offline preview tone (0 API)</option>
         </select>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Use Google Flow Veo reveal (10 credits)</label>
         <label style="font-size:13px"><input type="checkbox" id="facelessSendTg"> Send MP4 to Telegram</label>
         <button id="renderFacelessBtn" class="btn">Generate Faceless Reel</button>
       </div>
@@ -618,6 +619,7 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
         productId: $('#facelessPiece').value,
         style: $('#facelessStyle').value,
         ttsProvider: $('#facelessTts').value || undefined,
+        useFlowReveal: $('#facelessFlowReveal')?.checked || false,
         sendToTelegram: $('#facelessSendTg').checked,
       },
     });
