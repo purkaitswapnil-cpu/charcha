@@ -521,13 +521,29 @@ def _assemble_reel(out_mp4: Path, script: dict, audio_paths: list[Path], clip_pa
     shade, cream, theme = palette
     ease = lambda v: (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
 
-    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    serif_path = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-BoldItalic.ttf"
+    def _pick_font(candidates):
+        for p in candidates:
+            if os.path.exists(p):
+                return p
+        return None
+
+    font_path = _pick_font([
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ])
+    serif_path = _pick_font([
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        font_path or "",
+    ])
 
     def draw_text(d, y, s, size, color, serif=False):
         if not s:
             return
         fp = serif_path if serif else font_path
+        if not fp:
+            d.text((360, y), s, anchor="mm", font=ImageFont.load_default(), fill=color)
+            return
         while size > 18 and d.textlength(s, font=ImageFont.truetype(fp, size)) > 610:
             size -= 2
         d.text((360, y), s, anchor="mm", font=ImageFont.truetype(fp, size), fill=color)
