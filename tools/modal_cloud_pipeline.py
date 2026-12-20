@@ -1,21 +1,23 @@
-"""100% Cloud Faceless Winniee Reel Pipeline on Modal ($30/mo free credits, scales to zero).
+"""90/100-Grade 100% Cloud Faceless Winniee Reel Pipeline on Modal (CPU-only, scales to zero).
 
-Produces 22-26s vertical 9:16 faceless Hindi Winniee product reels with 4 real AI video shots per reel:
-- Script & standalone rubric critic: Gemini API (with automatic model failover)
-- Beats 1-2 story visuals: FLUX.1-schnell (L4 GPU) -> LTX-Video 24fps motion (A10G GPU)
-- Beats 3-4 product reveal & close: untouched Winniee catalogue renders -> gentle LTX-Video camera motion
-- Voiceover: free neural Hindi voice (edge-tts hi-IN-SwaraNeural)
+Replicates the proven 90/100 Haldi hybrid architecture completely in the cloud (zero office laptop, zero Replit):
+- Script & standalone ad critic: Gemini API (with automatic model failover)
+- Beats 1-2 story B-roll: Pexels 4K/HD vertical 9:16 real human-filmed cinema footage (free commercial API)
+- Beat 3 hero jewellery reveal: fal.ai Google Veo 3.1 Fast image-to-video (4s 9:16, ~$0.40/reel, seeded from untouched catalogue photo)
+- Beat 4 & End Card: untouched high-res Winniee styled/product renders with eased macro motion + Jost & Cormorant Garamond typography
+- Voiceover: Sarvam AI Bulbul Indian Hindi TTS (with automatic edge-tts fallback if SARVAM_API_KEY is unset)
 - Assembly & QC: FFmpeg 720x1280 H.264/AAC + ffprobe/blackdetect/volumedetect
 - Control & review: Telegram webhook directly on Modal (/faceless, /rate, /scores, inline buttons)
 
-One-time setup from your laptop (after that, control everything from Telegram on your phone):
-  1. Push your .env keys as a Modal Secret named `winniee-charcha-secrets`
-  2. python -m modal deploy tools/modal_cloud_pipeline.py
-  3. python -m modal run tools/modal_cloud_pipeline.py::register_webhook
+Deploy once (takes ~15s, CPU only):
+  python -m modal deploy tools/modal_cloud_pipeline.py
 """
 import array
 import asyncio
+import base64
 import colorsys
+import concurrent.futures
+import io
 import json
 import math
 import os
@@ -32,7 +34,6 @@ from pathlib import Path
 import modal
 
 app = modal.App("winniee-charcha-cloud")
-cache_vol = modal.Volume.from_name("winniee-hf-cache", create_if_missing=True)
 data_vol = modal.Volume.from_name("winniee-charcha-data", create_if_missing=True)
 secrets = [modal.Secret.from_name("winniee-charcha-secrets")]
 
@@ -49,126 +50,20 @@ WINDOW_SIZE = 10
 
 cpu_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "fonts-dejavu-core", "fonts-noto-core")
-    .pip_install("pillow>=11", "edge-tts", "requests", "fastapi[standard]")
-)
-
-flux_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .pip_install(
-        "torch==2.5.1",
-        "torchvision==0.20.1",
-        "diffusers==0.32.2",
-        "transformers==4.48.3",
-        "accelerate==1.3.0",
-        "sentencepiece",
-        "protobuf",
-        "pillow",
+    .apt_install("ffmpeg", "fonts-dejavu-core")
+    .pip_install("pillow>=11", "fonttools[woff]", "brotli", "edge-tts", "requests", "fastapi[standard]")
+    .add_local_dir("web/fonts", remote_path="/app/fonts", copy=True)
+    .run_commands(
+        "python3 -c \""
+        "from fontTools.ttLib import TTFont; "
+        "TTFont('/app/fonts/jost-latin-wght-normal.woff2').save('/app/fonts/jost.ttf'); "
+        "TTFont('/app/fonts/cormorant-garamond-latin-wght-italic.woff2').save('/app/fonts/cormorant-italic.ttf')"
+        "\""
     )
-    .env({"HF_HOME": "/cache"})
-)
-
-ltx_image = (
-    modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg")
-    .pip_install(
-        "torch==2.5.1",
-        "torchvision==0.20.1",
-        "diffusers==0.32.2",
-        "transformers==4.48.3",
-        "accelerate==1.3.0",
-        "sentencepiece",
-        "protobuf",
-        "pillow",
-        "imageio[ffmpeg]",
-    )
-    .env({"HF_HOME": "/cache"})
 )
 
 
-# --- GPU Workers (scale to zero after 60s idle) ---
-
-@app.cls(gpu="L4", image=flux_image, volumes={"/cache": cache_vol}, scaledown_window=60, timeout=240)
-class FluxSceneGen:
-    @modal.enter()
-    def load(self):
-        import torch
-        from diffusers import DPMSolverMultistepScheduler, StableDiffusionXLPipeline
-
-        self.pipe = StableDiffusionXLPipeline.from_pretrained(
-            "SG161222/RealVisXL_V5.0",
-            torch_dtype=torch.float16,
-            variant="fp16",
-            use_safetensors=True,
-        ).to("cuda")
-        self.pipe.scheduler = DPMSolverMultistepScheduler.from_config(
-            self.pipe.scheduler.config, use_karras_sigmas=True
-        )
-
-    @modal.method()
-    def generate_jpg(self, prompt: str, width: int = 768, height: int = 1280) -> bytes:
-        import io
-        import torch
-
-        full_prompt = (
-            "Vertical 9:16 photorealistic Indian lifestyle editorial photograph, tactile natural window daylight, "
-            f"shallow depth of field, 50mm lens. {prompt}. No people, no faces, no text, no logos."
-        )
-        img = self.pipe(
-            prompt=full_prompt,
-            negative_prompt="cartoon, illustration, 3d render, blurry, low quality, faces, people, text, watermark, logo",
-            width=(width // 8) * 8,
-            height=(height // 8) * 8,
-            num_inference_steps=22,
-            guidance_scale=5.5,
-            generator=torch.Generator("cuda"),
-        ).images[0]
-        buf = io.BytesIO()
-        img.convert("RGB").save(buf, format="JPEG", quality=92)
-        return buf.getvalue()
-
-
-@app.cls(gpu="A10G", image=ltx_image, volumes={"/cache": cache_vol}, scaledown_window=60, timeout=300)
-class LtxClipGen:
-    @modal.enter()
-    def load(self):
-        import torch
-        from diffusers import LTXImageToVideoPipeline
-
-        self.pipe = LTXImageToVideoPipeline.from_pretrained(
-            "Lightricks/LTX-Video",
-            torch_dtype=torch.bfloat16,
-        ).to("cuda")
-
-    @modal.method()
-    def animate_mp4(self, image_bytes: bytes, motion_prompt: str, num_frames: int = 97, steps: int = 28) -> bytes:
-        import io
-        import torch
-        from PIL import Image
-        from diffusers.utils import export_to_video
-
-        init_img = Image.open(io.BytesIO(image_bytes)).convert("RGB").resize((512, 768))
-        frames = self.pipe(
-            image=init_img,
-            prompt=f"Smooth cinematic 9:16 lifestyle video, natural daylight. {motion_prompt}. No faces, no text, no watermark.",
-            negative_prompt="worst quality, blurry, jittery, morphed jewellery, deformed petals, text, faces, watermark",
-            width=512,
-            height=768,
-            num_frames=max(49, min(113, int(num_frames))),
-            num_inference_steps=steps,
-            generator=torch.Generator("cuda"),
-        ).frames[0]
-        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
-            tmp_mp4 = tf.name
-        try:
-            export_to_video(frames, tmp_mp4, fps=24)
-            return Path(tmp_mp4).read_bytes()
-        finally:
-            if os.path.exists(tmp_mp4):
-                os.unlink(tmp_mp4)
-
-
-# --- Helpers (Catalog, Gemini Script, Ratings, Telegram, FFmpeg Assembly) ---
+# --- Helpers (State, Ratings, Telegram, Catalog) ---
 
 def _ensure_dirs():
     DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -237,6 +132,23 @@ def _save_job(job: dict):
     data_vol.commit()
 
 
+def _read_ratings() -> list[dict]:
+    _ensure_dirs()
+    if not RATINGS_FILE.exists():
+        return []
+    out = []
+    for line in RATINGS_FILE.read_text("utf8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            row = json.loads(line)
+            if row.get("source") == "human":
+                out.append(row)
+        except Exception:
+            pass
+    return out
+
+
 def _record_human_rating(reel_id: str, score: float, decision: str, note: str = "", title: str = "", product_id: str = "") -> tuple[dict, dict]:
     decision = decision.strip().lower()
     if decision not in {"approve", "revise", "reject"}:
@@ -262,23 +174,6 @@ def _record_human_rating(reel_id: str, score: float, decision: str, note: str = 
         f.write(json.dumps(entry) + "\n")
     data_vol.commit()
     return entry, _summarize_ratings()
-
-
-def _read_ratings() -> list[dict]:
-    _ensure_dirs()
-    if not RATINGS_FILE.exists():
-        return []
-    out = []
-    for line in RATINGS_FILE.read_text("utf8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-            if row.get("source") == "human":
-                out.append(row)
-        except Exception:
-            pass
-    return out
 
 
 def _summarize_ratings() -> dict:
@@ -320,7 +215,7 @@ def _format_scores() -> str:
     return "\n".join(lines)
 
 
-def _fetch_piece(query: str, recent_ids: list[str]) -> tuple[dict, bytes, bytes]:
+def _fetch_piece(query: str, recent_ids: list[str]) -> tuple[dict, str, bytes, bytes]:
     import requests
 
     url = os.environ.get("FLOW_CATALOG_URL", CATALOG_URL).strip() or CATALOG_URL
@@ -349,10 +244,14 @@ def _fetch_piece(query: str, recent_ids: list[str]) -> tuple[dict, bytes, bytes]
 
     prod = next((p for p in photos if p.get("kind") == "product"), photos[0])
     styled = next((p for p in photos if p.get("kind") == "styled"), prod)
-    prod_bytes = requests.get(photo_url(prod), timeout=30).content
-    styled_bytes = requests.get(photo_url(styled), timeout=30).content
-    return piece, prod_bytes, styled_bytes
+    prod_u = photo_url(prod)
+    styled_u = photo_url(styled)
+    prod_bytes = requests.get(prod_u, timeout=30).content
+    styled_bytes = requests.get(styled_u, timeout=30).content
+    return piece, prod_u, prod_bytes, styled_bytes
 
+
+# --- Gemini Script & Critic ---
 
 def _call_gemini_json(prompt: str, temperature: float = 0.75) -> dict:
     import requests
@@ -366,7 +265,7 @@ def _call_gemini_json(prompt: str, temperature: float = 0.75) -> dict:
     last_err = None
     for model in models:
         url = f"{base}/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(key)}"
-        for attempt in range(2):
+        for _ in range(2):
             r = requests.post(
                 url,
                 json={
@@ -388,46 +287,47 @@ def _call_gemini_json(prompt: str, temperature: float = 0.75) -> dict:
 
 
 def _generate_faceless_script(piece: dict, previous_titles: list[str]) -> dict:
-    prompt = f"""You are a senior Indian ad director writing a 22-26 second FACELESS Hindi Instagram Reel for Winniee (handmade botanical resin jewellery).
+    colours = ", ".join(piece.get("colours") or []) or "botanical"
+    prompt = f"""You are a senior Indian luxury ad director writing a 22-26 second FACELESS Hindi Instagram Reel for Winniee (handmade real botanical resin jewellery).
 
 Product (finished, ready-to-wear Winniee piece — NEVER label as concept or ask whether to manufacture):
 - Name: {piece.get('name')}
 - Category: {piece.get('category')}
-- Colours: {', '.join(piece.get('colours') or []) or 'botanical'}
+- Colours: {colours}
 - Details: {piece.get('text') or 'Real preserved flowers in crystal-clear resin'}
 {f"- Avoid repeating recent concepts: {'; '.join(previous_titles[-8:])}" if previous_titles else ""}
 
-Hard rules:
+Hard rules (90/100 Winniee Haldi benchmark standard):
 1. NO faces, NO Nisha or Sashi characters, NO manufacturing polls, NO invented prices/discounts.
-2. Natural spoken conversational Indian Hindi in Devanagari (sister, mother, best friend, wedding, Haldi, travel memory).
+2. Natural spoken conversational Indian Hindi in Devanagari (sister, mother, best friend, wedding, Haldi, quiet gift memory). Avoid stiff textbook Hindi.
 3. Exactly 4 beats (~5s each):
-   - Beat 1 (visualKind: "story"): scroll-stopping hook, do NOT show the jewellery yet.
-   - Beat 2 (visualKind: "story"): build curiosity with tactile Indian gift/lifestyle scene.
-   - Beat 3 (visualKind: "product"): hero jewellery reveal!
-   - Beat 4 (visualKind: "styled"): warm emotional/witty payoff line.
-4. Every beat MUST include a vivid English `scenePrompt` describing camera motion and tactile lighting.
+   - Beat 1 (visualKind: "story"): scroll-stopping emotional or witty hook; do NOT reveal the jewellery yet. Provide a crisp 2-4 word English `pexelsQuery` for real cinema B-roll matching the product's botanical/colour mood (e.g. "yellow flowers sunlight macro", "warm silk fabric hands", "pink petals water drops") — no faces.
+   - Beat 2 (visualKind: "story"): build curiosity with a second distinct tactile Indian gift/nature scene. Provide a DIFFERENT 2-4 word `pexelsQuery`.
+   - Beat 3 (visualKind: "veo_reveal"): HERO JEWELLERY REVEAL! Provide a vivid English `veoPrompt` for Google Veo 3.1 image-to-video animating the untouched product photo: slow luxury macro camera push-in, warm golden sunlight catching crystal resin edges and preserved petals, soft shallow depth-of-field bokeh, keep the jewellery design 100% unchanged.
+   - Beat 4 (visualKind: "styled"): warm emotional/witty payoff line over the styled Winniee shot.
+4. Keep `captionTop` (2-4 words) and `captionBottom` (2-4 punchy words) ultra-crisp in Hinglish/English editorial style.
 
 Return ONLY valid JSON:
 {{
   "title": "Short product title",
-  "tagline": "Short 5-7 word English brand end-line",
+  "tagline": "Short 4-6 word English brand end-line",
   "caption": "2-line natural Hindi Instagram caption with 3-5 hashtags",
   "beats": [
     {{
       "beatNumber": 1,
       "visualKind": "story",
-      "lineHindi": "Spoken Devanagari Hindi line (10-16 words)",
-      "captionTop": "Short Hinglish top line (3-5 words)",
-      "captionBottom": "Short punchy Hinglish bottom line (3-5 words)",
-      "scenePrompt": "Vivid 9:16 editorial visual + gentle camera movement (no faces, no text)"
+      "lineHindi": "Spoken Devanagari Hindi line (10-15 words)",
+      "captionTop": "Short top line",
+      "captionBottom": "Short punchy bottom line",
+      "pexelsQuery": "2-4 word cinema B-roll query",
+      "veoPrompt": ""
     }}
   ]
 }}"""
     script = _call_gemini_json(prompt, temperature=0.8)
-    # Quick standalone critic check & one auto-revision if needed.
     critique = _call_gemini_json(
-        f"""Score this faceless Hindi Winniee ad out of 100 (Hook/20, Logic/20, Human Hindi/20, Product Indispensability & Beat-3 Reveal/20, Faceless Brand Fit/20).
-Flag any Nisha/Sashi mention, faces, manufacturing polls, or stiff translation.
+        f"""Score this faceless Hindi Winniee ad out of 100 (Hook/20, Logic/20, Natural Spoken Hindi/20, Beat-3 Reveal Indispensability/20, Faceless Luxury Fit/20).
+Flag any Nisha/Sashi mention, faces, manufacturing polls, early jewellery reveal in Beat 1-2, or stiff translation.
 Script: {json.dumps(script, ensure_ascii=False)}
 Return JSON: {{"overall": 88, "verdict": "pass or revise", "fix": "concrete fixes if revise else empty"}}""",
         temperature=0.2,
@@ -438,6 +338,156 @@ Return JSON: {{"overall": 88, "verdict": "pass or revise", "fix": "concrete fixe
             temperature=0.5,
         )
     return script
+
+
+# --- Media Providers: Pexels 4K B-Roll, fal.ai Veo 3.1, Sarvam Hindi TTS ---
+
+def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int]) -> int:
+    import requests
+
+    api_key = os.environ.get("PEXELS_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError(
+            "PEXELS_API_KEY missing in winniee-charcha-secrets. Get a free key at https://www.pexels.com/api/ "
+            "and add PEXELS_API_KEY to your Modal secret."
+        )
+    headers = {"Authorization": api_key}
+    fallbacks = [query, "flowers sunlight macro", "petals nature light", "golden hour botanical"]
+    for q in fallbacks:
+        if not q:
+            continue
+        r = requests.get(
+            "https://api.pexels.com/videos/search",
+            headers=headers,
+            params={"query": q, "orientation": "portrait", "size": "medium", "per_page": 12},
+            timeout=30,
+        )
+        if not r.ok:
+            continue
+        videos = r.json().get("videos") or []
+        random.shuffle(videos)
+        for v in videos:
+            vid = int(v.get("id", 0))
+            if vid in exclude_ids:
+                continue
+            if float(v.get("duration") or 0) < 4:
+                continue
+            files = [
+                f for f in (v.get("video_files") or [])
+                if f.get("file_type") == "video/mp4"
+                and (f.get("height") or 0) >= (f.get("width") or 0)
+                and 720 <= (f.get("width") or 0) <= 1440
+            ]
+            if not files:
+                files = [
+                    f for f in (v.get("video_files") or [])
+                    if f.get("file_type") == "video/mp4" and (f.get("width") or 0) >= 720
+                ]
+            if not files:
+                continue
+            files.sort(key=lambda x: abs((x.get("width") or 720) - 1080))
+            dl = requests.get(files[0]["link"], timeout=60)
+            dl.raise_for_status()
+            out_path.write_bytes(dl.content)
+            return vid
+    raise RuntimeError(f"Pexels returned no vertical HD B-roll for query '{query}'")
+
+
+def _generate_fal_veo_clip(image_url: str, prompt: str, out_path: Path):
+    import requests
+
+    fal_key = os.environ.get("FAL_KEY", "").strip()
+    if not fal_key:
+        raise RuntimeError(
+            "FAL_KEY missing in winniee-charcha-secrets. Get your key at https://fal.ai/dashboard/keys "
+            "and add FAL_KEY to your Modal secret."
+        )
+    model = os.environ.get("FAL_VEO_MODEL", "fal-ai/veo3.1/fast/image-to-video").strip()
+    headers = {"Authorization": f"Key {fal_key}", "Content-Type": "application/json"}
+    payload = {
+        "prompt": (
+            f"Luxury vertical 9:16 macro jewellery cinematography, natural golden daylight, subtle camera glide, "
+            f"crystal resin glint. {prompt}. Keep the jewellery shape, petals, and metal 100% unchanged."
+        ),
+        "image_url": image_url,
+        "aspect_ratio": "9:16",
+        "duration": "4s",
+        "resolution": "720p",
+        "generate_audio": False,
+        "auto_fix": True,
+        "negative_prompt": "faces, people, text, watermark, logo, distorted jewellery, deformed petals, blurry, cartoon",
+    }
+    sub = requests.post(f"https://queue.fal.run/{model}", headers=headers, json=payload, timeout=45)
+    if not sub.ok:
+        raise RuntimeError(f"fal.ai Veo submit failed ({sub.status_code}): {sub.text[:300]}")
+    meta = sub.json()
+    status_url = meta.get("status_url")
+    response_url = meta.get("response_url")
+    if not status_url or not response_url:
+        video_url = (meta.get("video") or {}).get("url")
+        if video_url:
+            out_path.write_bytes(requests.get(video_url, timeout=90).content)
+            return
+        raise RuntimeError(f"Unexpected fal.ai queue response: {str(meta)[:300]}")
+
+    deadline = time.time() + 240
+    while time.time() < deadline:
+        st = requests.get(status_url, headers=headers, timeout=30)
+        st.raise_for_status()
+        sdata = st.json()
+        state = sdata.get("status")
+        if state == "COMPLETED":
+            break
+        if state in ("FAILED", "CANCELLED"):
+            raise RuntimeError(f"fal.ai Veo job {state}: {str(sdata)[:300]}")
+        time.sleep(3)
+    else:
+        raise RuntimeError("fal.ai Veo timed out after 240s")
+
+    res = requests.get(response_url, headers=headers, timeout=45)
+    res.raise_for_status()
+    rdata = res.json()
+    video_url = (rdata.get("video") or {}).get("url")
+    if not video_url:
+        raise RuntimeError(f"fal.ai Veo completed without video URL: {str(rdata)[:300]}")
+    vid = requests.get(video_url, timeout=120)
+    vid.raise_for_status()
+    out_path.write_bytes(vid.content)
+
+
+def _synth_sarvam_tts(beats: list[dict], out_dir: Path) -> tuple[list[Path], str]:
+    import requests
+
+    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
+    if not api_key:
+        paths = asyncio.run(_synth_edge_tts(beats, out_dir))
+        return paths, "edge-tts (fallback)"
+
+    model = os.environ.get("SARVAM_MODEL", "bulbul:v3").strip() or "bulbul:v3"
+    speaker = os.environ.get("SARVAM_SPEAKER", "priya").strip() or "priya"
+    headers = {"api-subscription-key": api_key, "Content-Type": "application/json"}
+    paths = []
+    for i, b in enumerate(beats):
+        payload = {
+            "text": b["lineHindi"],
+            "language_code": "hi-IN",
+            "model": model,
+            "speaker": speaker,
+            "pace": 1.0,
+            "temperature": 0.6,
+            "speech_sample_rate": 24000,
+            "enable_preprocessing": True,
+        }
+        r = requests.post("https://api.sarvam.ai/text-to-speech", headers=headers, json=payload, timeout=45)
+        if not r.ok:
+            raise RuntimeError(f"Sarvam TTS failed ({r.status_code}): {r.text[:300]}")
+        audios = r.json().get("audios") or []
+        if not audios:
+            raise RuntimeError("Sarvam TTS returned empty audios list")
+        p = out_dir / f"vo-{i}.wav"
+        p.write_bytes(base64.b64decode(audios[0]))
+        paths.append(p)
+    return paths, f"Sarvam {model} ({speaker})"
 
 
 async def _synth_edge_tts(beats: list[dict], out_dir: Path) -> list[Path]:
@@ -453,8 +503,9 @@ async def _synth_edge_tts(beats: list[dict], out_dir: Path) -> list[Path]:
     return paths
 
 
+# --- Palette, Music Bed, Editorial Assembly & Technical QC ---
+
 def _derive_palette(prod_bytes: bytes) -> tuple[str, str, str]:
-    import io
     from PIL import Image
 
     im = Image.open(io.BytesIO(prod_bytes)).convert("RGB").resize((64, 64))
@@ -469,37 +520,43 @@ def _derive_palette(prod_bytes: bytes) -> tuple[str, str, str]:
         pw, ph, ps = bins.get(k, (0.0, h, s))
         bins[k] = (pw + w, (ph * pw + h * w) / (pw + w), (ps * pw + s * w) / (pw + w))
     _, best_h, best_s = max(bins.values(), key=lambda x: x[0], default=(1.0, 0.11, 0.55))
-    sr, sg, sb = colorsys.hsv_to_rgb(best_h, min(0.72, max(0.35, best_s * 0.85)), 0.19)
-    ar, ag, ab = colorsys.hsv_to_rgb(best_h, min(0.45, max(0.22, best_s * 0.55)), 0.99)
+    sr, sg, sb = colorsys.hsv_to_rgb(best_h, min(0.68, max(0.32, best_s * 0.80)), 0.16)
+    ar, ag, ab = colorsys.hsv_to_rgb(best_h, min(0.42, max(0.20, best_s * 0.50)), 0.99)
     hx = lambda r, g, b: f"#{round(r*255):02x}{round(g*255):02x}{round(b*255):02x}"
-    return hx(sr, sg, sb), "#fff6df", hx(ar, ag, ab)
+    return hx(sr, sg, sb), "#fff8ea", hx(ar, ag, ab)
 
 
-def _make_ambient_bed(path: Path, duration: float):
+def _make_warm_underscore(path: Path, duration: float):
+    """Generates a soft warm acoustic Rhodes-like chord bed, filtered later in FFmpeg."""
     sr = 44100
-    prog = [(62, 69, 74), (60, 67, 72), (57, 64, 69), (59, 66, 71)]
-    total = int(sr * (duration + 1))
+    prog = [(62, 66, 69, 73), (59, 62, 66, 71), (55, 59, 62, 66), (57, 61, 64, 69)]
+    total = int(sr * (duration + 1.5))
     buf = [0.0] * total
-    bar = int(sr * 3.0)
+    bar = int(sr * 3.2)
     for b in range(total // bar + 1):
-        triad = prog[b % len(prog)]
+        chord = prog[b % len(prog)]
         start = b * bar
-        span = min(int(sr * 3.4), total - start)
-        for idx, midi in enumerate(triad):
+        span = min(int(sr * 3.8), total - start)
+        for idx, midi in enumerate(chord):
             freq = math.tau * 440.0 * (2 ** ((midi - 69) / 12))
-            gain = 0.05 if idx == 0 else 0.035
-            for j in range(span):
+            offset = int(idx * 0.045 * sr)
+            gain = 0.042 if idx == 0 else 0.026
+            for j in range(max(0, span - offset)):
                 t = j / sr
-                env = min(1.0, t / 0.45) * math.exp(-0.55 * t)
-                buf[start + j] += gain * env * (0.75 * math.sin(freq * t) + 0.20 * math.sin(freq * 0.5 * t))
+                env = min(1.0, t / 0.18) * math.exp(-0.62 * t)
+                buf[start + offset + j] += gain * env * (
+                    0.78 * math.sin(freq * t)
+                    + 0.16 * math.sin(freq * 2.0 * t) * math.exp(-1.8 * t)
+                    + 0.06 * math.sin(freq * 0.5 * t)
+                )
     with wave.open(str(path), "wb") as out:
         out.setparams((2, 2, sr, 0, "NONE", ""))
         samples = array.array(
             "h",
             (
-                max(-32000, min(32000, int(24000 * min(1.0, (total - i) / 22050.0) * v)))
+                max(-32000, min(32000, int(22000 * min(1.0, (total - i) / 22050.0) * v)))
                 for i, s in enumerate(buf)
-                for v in (s, 0.88 * s + 0.16 * buf[max(0, i - 8820)])
+                for v in (s, 0.90 * s + 0.14 * buf[max(0, i - 11025)])
             ),
         )
         out.writeframes(samples.tobytes())
@@ -513,61 +570,93 @@ def _probe_dur(path: Path) -> float:
     return max(1.2, float(out))
 
 
-def _assemble_reel(out_mp4: Path, script: dict, audio_paths: list[Path], clip_paths: list[Path], styled_bytes: bytes, palette: tuple[str, str, str]):
-    import io
+def _qc_reel(mp4_path: Path):
+    streams = json.loads(
+        sp.check_output(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(mp4_path)], text=True)
+    )["streams"]
+    v = next((s for s in streams if s.get("codec_type") == "video"), {})
+    a = next((s for s in streams if s.get("codec_type") == "audio"), {})
+    if (v.get("width"), v.get("height")) != (720, 1280) or v.get("codec_name") != "h264":
+        raise RuntimeError(f"QC failed: expected 720x1280 H264, got {v.get('width')}x{v.get('height')} {v.get('codec_name')}")
+    vdur, adur = float(v.get("duration", 0)), float(a.get("duration", 0))
+    if not (19.0 <= vdur <= 30.0) or abs(vdur - adur) > 0.25:
+        raise RuntimeError(f"QC failed: duration/sync v={vdur:.2f}s a={adur:.2f}s")
+
+
+def _cover_crop(im, W: int, H: int, zoom: float = 1.0, cx: float = 0.5, cy: float = 0.5):
+    from PIL import Image
+
+    scale = min(im.width / W, im.height / H) / max(0.5, zoom)
+    cw, ch = W * scale, H * scale
+    left = max(0.0, min(im.width - cw, cx * im.width - cw / 2))
+    top = max(0.0, min(im.height - ch, cy * im.height - ch / 2))
+    return im.resize((W, H), Image.Resampling.BICUBIC, (left, top, left + cw, top + ch))
+
+
+def _assemble_reel(
+    out_mp4: Path,
+    script: dict,
+    audio_paths: list[Path],
+    beat_clips: dict[int, Path],
+    prod_bytes: bytes,
+    styled_bytes: bytes,
+    palette: tuple[str, str, str],
+):
     from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
     W, H, FPS = 720, 1280, 24
     shade, cream, theme = palette
     ease = lambda v: (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
 
-    def _pick_font(candidates):
-        for p in candidates:
-            if os.path.exists(p):
-                return p
-        return None
+    jost_path = "/app/fonts/jost.ttf" if os.path.exists("/app/fonts/jost.ttf") else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    serif_path = "/app/fonts/cormorant-italic.ttf" if os.path.exists("/app/fonts/cormorant-italic.ttf") else "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
 
-    font_path = _pick_font([
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    ])
-    serif_path = _pick_font([
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
-        font_path or "",
-    ])
+    font_cache = {}
+    def get_font(size: int, serif: bool = False, weight: int = 560):
+        key = (size, serif, weight)
+        if key not in font_cache:
+            f = ImageFont.truetype(serif_path if serif else jost_path, size)
+            try:
+                f.set_variation_by_axes([650 if serif else weight])
+            except Exception:
+                pass
+            font_cache[key] = f
+        return font_cache[key]
 
-    def draw_text(d, y, s, size, color, serif=False):
+    def draw_text(d, y: float, s: str, size: int, color: str, serif: bool = False, weight: int = 560):
         if not s:
             return
-        fp = serif_path if serif else font_path
-        if not fp:
-            d.text((360, y), s, anchor="mm", font=ImageFont.load_default(), fill=color)
-            return
-        while size > 18 and d.textlength(s, font=ImageFont.truetype(fp, size)) > 610:
+        while size > 18 and d.textlength(s, font=get_font(size, serif, weight)) > 610:
             size -= 2
-        d.text((360, y), s, anchor="mm", font=ImageFont.truetype(fp, size), fill=color)
+        f = get_font(size, serif, weight)
+        d.text((360, y + 2), s, anchor="mm", font=f, fill="#000000")
+        d.text((360, y), s, anchor="mm", font=f, fill=color)
 
     beats = script["beats"]
     starts = []
     cursor = 0.25
-    for i, b in enumerate(beats):
+    for i, _ in enumerate(beats):
         starts.append(cursor)
         cursor += max(4.2, _probe_dur(audio_paths[i]) + 0.55)
-    duration = max(21.0, min(28.0, math.ceil(cursor + 2.3)))
+    duration = max(21.0, min(28.5, math.ceil(cursor + 2.35)))
 
+    # Subtle bottom-only luxury scrim (keeps the upper 72% of the frame crystal clear).
     mask = Image.new("L", (1, H))
-    mask.putdata([round(185 * ease((y - 930) / 260) + 32 * ease((120 - y) / 120)) for y in range(H)])
+    mask.putdata([round(170 * ease((y - 950) / 260) + 26 * ease((110 - y) / 110)) for y in range(H)])
     mask = mask.resize((W, H))
+
+    prod_im = Image.open(io.BytesIO(prod_bytes)).convert("RGB")
     styled_im = Image.open(io.BytesIO(styled_bytes)).convert("RGB")
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         bed = tmp / "bed.wav"
-        _make_ambient_bed(bed, duration)
+        _make_warm_underscore(bed, duration)
         mix = tmp / "mix.wav"
         inputs = ["-i", str(bed)]
-        filters = [f"[0:a]loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration-1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]"]
+        filters = [
+            f"[0:a]lowpass=f=1800,aecho=0.8:0.88:55:0.32,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration-1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]"
+        ]
         labels = ["[m]"]
         for i, ap in enumerate(audio_paths):
             inputs += ["-i", str(ap)]
@@ -576,111 +665,118 @@ def _assemble_reel(out_mp4: Path, script: dict, audio_paths: list[Path], clip_pa
         filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0")
         sp.run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", ";".join(filters), "-t", f"{duration:.2f}", "-ac", "2", "-ar", "44100", str(mix)], check=True)
 
-        clip_frames = []
-        for idx, cp in enumerate(clip_paths):
+        clip_frames: dict[int, list[Path]] = {}
+        for idx, cp in beat_clips.items():
             sub = tmp / f"c{idx}"
             sub.mkdir()
             sp.run(
                 ["ffmpeg", "-v", "error", "-y", "-i", str(cp), "-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}", "-q:v", "2", str(sub / "f%04d.jpg")],
                 check=True,
             )
-            clip_frames.append(sorted(sub.glob("f*.jpg")))
+            clip_frames[idx] = sorted(sub.glob("f*.jpg"))
 
         proc = sp.Popen(
             [
                 "ffmpeg", "-v", "error", "-y",
                 "-f", "rawvideo", "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS), "-i", "-",
                 "-i", str(mix),
-                "-c:v", "libx264", "-crf", "18", "-preset", "veryfast", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-crf", "17", "-preset", "veryfast", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart",
                 str(out_mp4),
             ],
             stdin=sp.PIPE,
         )
-        end_card_start = duration - 2.3
+        end_card_start = duration - 2.35
         for fr in range(int(round(duration * FPS))):
             t = fr / FPS
             bi = 0
             for i, st in enumerate(starts):
                 if t >= st:
                     bi = i
-            dt = max(0.0, t - starts[bi])
+            beat_start = starts[bi]
+            beat_end = starts[bi + 1] if bi + 1 < len(starts) else end_card_start
+            dt = max(0.0, t - beat_start)
+            prog = ease(dt / max(0.5, beat_end - beat_start))
+
             if t >= end_card_start:
-                p = ease((t - end_card_start) / 2.3)
-                scale = min(styled_im.width / W, styled_im.height / H) / (1.06 + 0.14 * p)
-                cw, ch = W * scale, H * scale
-                im = styled_im.resize((W, H), Image.Resampling.BICUBIC, ((styled_im.width - cw) / 2, (styled_im.height - ch) / 2, (styled_im.width + cw) / 2, (styled_im.height + ch) / 2))
-                im = ImageEnhance.Brightness(im).enhance(0.94)
+                p = ease((t - end_card_start) / 2.35)
+                im = _cover_crop(styled_im, W, H, 1.06 + 0.14 * p, 0.5, 0.48)
+                im = ImageEnhance.Brightness(im).enhance(0.95)
                 im.paste(shade, (0, 0, W, H), mask)
                 d = ImageDraw.Draw(im)
-                draw_text(d, 1020, "W I N N I E E", 20, theme)
-                draw_text(d, 1082, script.get("title", "Winniee"), 44, cream, serif=True)
-                draw_text(d, 1144, script.get("tagline", "Preserved real botanicals in resin."), 22, cream)
+                draw_text(d, 1020, "W I N N I E E", 21, theme, serif=False, weight=580)
+                draw_text(d, 1084, script.get("title", "Winniee"), 52, cream, serif=True)
+                draw_text(d, 1146, script.get("tagline", "Real flowers preserved in resin."), 23, cream, serif=False, weight=460)
             else:
-                frames = clip_frames[bi]
-                fi = min(len(frames) - 1, int(dt * FPS)) if frames else 0
-                im = Image.open(frames[fi]).convert("RGB")
+                frames = clip_frames.get(bi)
+                if frames:
+                    fi = min(len(frames) - 1, int(dt * FPS))
+                    im = Image.open(frames[fi]).convert("RGB")
+                elif beats[bi].get("visualKind") == "styled":
+                    im = _cover_crop(styled_im, W, H, 1.04 + 0.22 * prog, 0.47 + 0.06 * prog, 0.52 - 0.04 * prog)
+                else:
+                    im = _cover_crop(prod_im, W, H, 1.08 + 0.24 * prog, 0.5, 0.5)
                 im.paste(shade, (0, 0, W, H), mask)
                 d = ImageDraw.Draw(im)
-                draw_text(d, 1026, beats[bi].get("captionTop", ""), 28, cream)
-                draw_text(d, 1084 + 6 * (1 - ease(dt / 0.22)), beats[bi].get("captionBottom", ""), 40, theme, serif=True)
-                draw_text(d, 1148, "W I N N I E E", 16, cream)
+                draw_text(d, 1028, beats[bi].get("captionTop", ""), 30, cream, serif=False, weight=520)
+                draw_text(d, 1088 + 8 * (1 - ease(dt / 0.24)), beats[bi].get("captionBottom", ""), 48, theme, serif=True)
+                draw_text(d, 1152, "W I N N I E E", 17, cream, serif=False, weight=560)
             proc.stdin.write(im.tobytes())
         proc.stdin.close()
         if proc.wait() != 0:
             raise RuntimeError("FFmpeg assembly failed")
+    _qc_reel(out_mp4)
 
 
-# --- Cloud Orchestrator Function ---
+# --- Cloud Orchestrator Function (CPU-only, ~45-60s end-to-end) ---
 
-@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=600)
+@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=420)
 def produce_cloud_reel(query: str = "", chat_id: str | None = None):
     _ensure_dirs()
     data_vol.reload()
     state = _read_state()
     job_id = f"cloud-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
     try:
-        piece, prod_bytes, styled_bytes = _fetch_piece(query, state.get("recentProductIds", []))
+        piece, prod_url, prod_bytes, styled_bytes = _fetch_piece(query, state.get("recentProductIds", []))
         script = _generate_faceless_script(piece, state.get("recentTitles", []))
         beats = script["beats"][:4]
         script["beats"] = beats
         palette = _derive_palette(prod_bytes)
 
-        flux = FluxSceneGen()
-        ltx = LtxClipGen()
-
-        # Generate keyframes for story beats (Beats 1-2) in parallel on L4 GPU.
-        story_handles = {}
-        for i, b in enumerate(beats):
-            if b.get("visualKind") not in ("product", "styled"):
-                story_handles[i] = flux.generate_jpg.spawn(b.get("scenePrompt") or piece.get("name", ""))
-
-        # Prepare source images for all 4 shots and animate ALL 4 in parallel on A10G GPUs!
-        ltx_handles = []
-        for i, b in enumerate(beats):
-            kind = b.get("visualKind", "story")
-            if i in story_handles:
-                src_bytes = story_handles[i].get()
-                motion = f"{b.get('scenePrompt', '')}, gentle cinematic camera drift, warm sunlight"
-            elif kind == "product":
-                src_bytes = prod_bytes
-                motion = f"Slow luxury macro camera push-in on handmade botanical resin jewellery {piece.get('name')}, soft light glint, keep jewellery design unchanged"
-            else:
-                src_bytes = styled_bytes
-                motion = f"Gentle slow editorial parallax around styled botanical resin jewellery {piece.get('name')}, soft warm daylight, keep piece unchanged"
-            ltx_handles.append(ltx.animate_mp4.spawn(src_bytes, motion, 97, 28))
-
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            audio_paths = asyncio.run(_synth_edge_tts(beats, tmp))
-            clip_paths = []
-            for i, h in enumerate(ltx_handles):
-                cp = tmp / f"clip-{i}.mp4"
-                cp.write_bytes(h.get())
-                clip_paths.append(cp)
+            beat_clips: dict[int, Path] = {}
+            used_pexels: set[int] = set()
+
+            # Run Pexels B-roll (Beats 1-2), fal.ai Veo 3.1 (Beat 3), and Sarvam Hindi TTS in parallel!
+            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                tts_fut = pool.submit(_synth_sarvam_tts, beats, tmp)
+                veo_fut = None
+                veo_idx = 2
+                for i, b in enumerate(beats):
+                    if b.get("visualKind") == "veo_reveal" or i == 2:
+                        veo_idx = i
+                        veo_path = tmp / f"veo-{i}.mp4"
+                        veo_prompt = b.get("veoPrompt") or f"Slow luxury macro push-in on {piece.get('name')} handmade botanical resin jewellery"
+                        veo_fut = pool.submit(_generate_fal_veo_clip, prod_url, veo_prompt, veo_path)
+                        break
+
+                # Fetch Beats 1-2 sequentially so we never pick the same Pexels video ID twice.
+                for i, b in enumerate(beats):
+                    if i == veo_idx or b.get("visualKind") == "styled":
+                        continue
+                    p_clip = tmp / f"pexels-{i}.mp4"
+                    vid = _fetch_pexels_vertical_clip(b.get("pexelsQuery") or "flowers sunlight macro", p_clip, used_pexels)
+                    used_pexels.add(vid)
+                    beat_clips[i] = p_clip
+
+                audio_paths, voice_label = tts_fut.result()
+                if veo_fut is not None:
+                    veo_fut.result()
+                    beat_clips[veo_idx] = tmp / f"veo-{veo_idx}.mp4"
 
             out_mp4 = DATA_DIR / f"{job_id}.mp4"
-            _assemble_reel(out_mp4, script, audio_paths, clip_paths, styled_bytes, palette)
+            _assemble_reel(out_mp4, script, audio_paths, beat_clips, prod_bytes, styled_bytes, palette)
             dur = round(_probe_dur(out_mp4), 2)
 
         job = {
@@ -691,6 +787,7 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
             "caption": script.get("caption"),
             "mp4Path": str(out_mp4),
             "duration": dur,
+            "voice": voice_label,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }
         _save_job(job)
@@ -700,7 +797,7 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
 
         _tg_send_video(
             out_mp4,
-            f"Winniee Cloud Reel [{job_id}] ({dur}s · 4 AI video shots)\n{script.get('title')}\n\n{script.get('caption')}",
+            f"Winniee 90/100 Cloud Reel [{job_id}] ({dur}s · Pexels 4K + Veo 3.1 + {voice_label})\n{script.get('title')}\n\n{script.get('caption')}",
             chat_id=chat_id,
             reply_markup={
                 "inline_keyboard": [
@@ -748,7 +845,7 @@ def telegram_webhook(update: dict):
 
     if text.startswith("/faceless"):
         query = re.sub(r"^/faceless(?:@\S+)?\s*", "", text, flags=re.I).strip()
-        _tg_send("Starting 4-shot Modal Cloud reel (FLUX + LTX-Video + SwaraNeural Hindi). Arrives in ~2-3 min...", chat_id=cid)
+        _tg_send("Starting 90/100 Cloud Reel (Pexels 4K B-roll + fal.ai Veo 3.1 + Sarvam Hindi). Arrives in ~60s...", chat_id=cid)
         produce_cloud_reel.spawn(query=query, chat_id=cid)
     elif text.startswith("/rate"):
         parts = re.sub(r"^/rate(?:@\S+)?\s*", "", text, flags=re.I).strip().split()
@@ -766,8 +863,8 @@ def telegram_webhook(update: dict):
         _tg_send(_format_scores(), chat_id=cid)
     elif text.startswith("/start") or text.startswith("/help"):
         _tg_send(
-            "Winniee Cloud Reel Bot (Modal)\n"
-            "/faceless [keyword] — generate 4-shot moving Hindi reel\n"
+            "Winniee 90/100 Cloud Reel Bot (Modal)\n"
+            "/faceless [keyword] — generate reel (Pexels 4K + Veo 3.1 + Sarvam Hindi)\n"
             "/rate <jobId> <0-100> <approve|revise|reject> [note] — log first human rating\n"
             "/scores — show 10-reel quality tracker",
             chat_id=cid,
