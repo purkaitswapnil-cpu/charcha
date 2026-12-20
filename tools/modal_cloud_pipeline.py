@@ -56,11 +56,11 @@ cpu_image = (
 flux_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
-        "torch",
-        "torchvision",
-        "diffusers>=0.32.0",
-        "transformers>=4.48.0",
-        "accelerate>=1.2.0",
+        "torch==2.5.1",
+        "torchvision==0.20.1",
+        "diffusers==0.32.2",
+        "transformers==4.48.3",
+        "accelerate==1.3.0",
         "sentencepiece",
         "protobuf",
         "pillow",
@@ -72,11 +72,11 @@ ltx_image = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("ffmpeg")
     .pip_install(
-        "torch",
-        "torchvision",
-        "diffusers>=0.32.2",
-        "transformers>=4.48.0",
-        "accelerate>=1.2.0",
+        "torch==2.5.1",
+        "torchvision==0.20.1",
+        "diffusers==0.32.2",
+        "transformers==4.48.3",
+        "accelerate==1.3.0",
         "sentencepiece",
         "protobuf",
         "pillow",
@@ -93,9 +93,9 @@ class FluxSceneGen:
     @modal.enter()
     def load(self):
         import torch
-        from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
+        from diffusers import DPMSolverMultistepScheduler, StableDiffusionXLPipeline
 
-        self.pipe = AutoPipelineForText2Image.from_pretrained(
+        self.pipe = StableDiffusionXLPipeline.from_pretrained(
             "SG161222/RealVisXL_V5.0",
             torch_dtype=torch.float16,
             variant="fp16",
