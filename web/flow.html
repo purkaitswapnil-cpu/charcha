@@ -128,15 +128,26 @@
         </select>
         <select id="facelessTts">
           <option value="">Default TTS (.env)</option>
+          <option value="auto">Auto · best installed Hindi TTS</option>
           <option value="piper">Piper offline Hindi (free)</option>
           <option value="edge">Edge Hindi (free)</option>
           <option value="local_tone">Offline preview tone (0 API)</option>
         </select>
-        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Use Google Flow Veo reveal (10 credits)</label>
+        <select id="facelessMusicTrack" style="min-width:190px">
+          <option value="">Music: Default / auto</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowStory"> Google Flow story beats (1–2)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Google Flow Veo reveal (beat 3)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowMusic"> Google Flow Music</label>
         <label style="font-size:13px"><input type="checkbox" id="facelessSendTg"> Send MP4 to Telegram</label>
         <button id="renderFacelessBtn" class="btn">Generate Faceless Reel</button>
       </div>
-      <div id="facelessNote" role="status" class="meta">Runs locally from your shortlist. Pauses and notifies you if a Google service cannot run unattended. Nothing publishes to Instagram without explicit approval.</div>
+      <div class="row" style="margin-top:8px;margin-bottom:4px">
+        <input id="flowMusicPrompt" type="text" placeholder="Optional Google Flow Music prompt (e.g., Warm Indian acoustic guitar & flute instrumental, 88 BPM)" style="flex:1;min-width:240px">
+        <button id="genFlowMusicBtn" class="btn ghost">Generate Flow Music Track</button>
+        <button id="toggleScheduleBtn" class="btn ghost">Pause Daily Schedule</button>
+      </div>
+      <div id="facelessNote" role="status" class="meta">Runs locally from your shortlist using your signed-in Chrome/Flow account. Pauses cleanly if Google asks for login or verification.</div>
     </div>
 
     <div id="facelessJobs" class="studies"></div>
@@ -504,7 +515,25 @@ function showFaceless(data) {
   }
   const prov = data.providers;
   if (prov && $('#providerSummary')) {
-    $('#providerSummary').textContent = `TTS: ${prov.tts?.provider || '—'} (${prov.tts?.ready ? 'ready' : 'setup'}) · Visuals: ${prov.visual?.provider || 'local'} · IG Auto-Post: ${prov.instagramAutoPost ? 'enabled' : 'gated/off'}`;
+    const fm = prov.flowMusic;
+    const fmLabel = fm ? `Flow Music: ${fm.ready ? fm.mode : 'setup'} (${fm.libraryCount || 0} tracks)` : 'Flow Music: —';
+    const sched = data.schedule ? ` · Daily (${data.schedule.dailyMode}): ${data.schedule.paused ? 'PAUSED' : data.schedule.dailyTime}` : '';
+    $('#providerSummary').textContent = `TTS: ${prov.tts?.provider || '—'} (${prov.tts?.ready ? 'ready' : 'setup'}) · Visuals: ${prov.visual?.provider || 'local'} · ${fmLabel}${sched} · IG Auto-Post: ${prov.instagramAutoPost ? 'enabled' : 'gated/off'}`;
+  }
+  const schedBtn = $('#toggleScheduleBtn');
+  if (schedBtn && data.schedule) {
+    schedBtn.dataset.paused = data.schedule.paused ? '1' : '0';
+    schedBtn.textContent = data.schedule.paused ? 'Resume Daily Schedule' : 'Pause Daily Schedule';
+  }
+  const musicSel = $('#facelessMusicTrack');
+  if (musicSel) {
+    const prevMusic = musicSel.value;
+    const tracks = data.musicLibrary || [];
+    musicSel.replaceChildren(
+      new Option('Music: Default / auto', ''),
+      ...tracks.map((t) => new Option(`Flow Music · ${t.style || 'track'} (${t.id}${t.durationSec ? ` · ${Math.round(t.durationSec)}s` : ''})`, t.id)),
+    );
+    if ([...musicSel.options].some((o) => o.value === prevMusic)) musicSel.value = prevMusic;
   }
   const pieceSel = $('#facelessPiece');
   if (pieceSel && $('#localPiece')) {
@@ -619,7 +648,11 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
         productId: $('#facelessPiece').value,
         style: $('#facelessStyle').value,
         ttsProvider: $('#facelessTts').value || undefined,
+        useFlowStoryClips: $('#facelessFlowStory')?.checked || false,
         useFlowReveal: $('#facelessFlowReveal')?.checked || false,
+        useFlowMusic: $('#facelessFlowMusic')?.checked || false,
+        musicTrackId: $('#facelessMusicTrack')?.value || undefined,
+        musicPrompt: $('#flowMusicPrompt')?.value?.trim() || undefined,
         sendToTelegram: $('#facelessSendTg').checked,
       },
     });
@@ -629,6 +662,40 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
     await loadStudioState();
   } catch (err) {
     $('#facelessNote').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+$('#toggleScheduleBtn')?.addEventListener('click', async () => {
+  const btn = $('#toggleScheduleBtn');
+  const currentlyPaused = btn.dataset.paused === '1';
+  btn.disabled = true;
+  try {
+    const res = await api('/api/flow/schedule', { body: { paused: !currentlyPaused } });
+    toast(res.paused ? 'Daily schedule paused' : 'Daily schedule resumed');
+    await loadStudioState();
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
+});
+$('#genFlowMusicBtn')?.addEventListener('click', async () => {
+  const btn = $('#genFlowMusicBtn');
+  btn.disabled = true;
+  $('#facelessNote').textContent = 'Generating track in Google Flow Music using your Flow account…';
+  try {
+    const res = await api('/api/flow/music', {
+      body: {
+        prompt: $('#flowMusicPrompt')?.value?.trim() || '',
+        style: $('#facelessStyle')?.value === 'auto' ? 'sunroom' : $('#facelessStyle')?.value,
+        instrumental: true,
+        reuseLibrary: false,
+      },
+    });
+    $('#facelessNote').textContent = `Saved Google Flow Music track ${res.track.id}${res.track.durationSec ? ` (${Math.round(res.track.durationSec)}s)` : ''} to library.`;
+    toast(`Flow Music track ${res.track.id} ready!`);
+    await loadStudioState();
+    if ($('#facelessMusicTrack')) $('#facelessMusicTrack').value = res.track.id;
+  } catch (err) {
+    $('#facelessNote').textContent = `Flow Music paused: ${err.message}`;
+    toast(err.message);
   } finally {
     btn.disabled = false;
   }

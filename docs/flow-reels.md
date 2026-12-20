@@ -81,7 +81,35 @@ To keep the bot and daily scheduler live 24/7 even when your laptop is off:
    - `bash ops/deploy-flow-oracle.sh logs` — view recent logs
    - `bash ops/deploy-flow-oracle.sh sync-login` — refresh the Google Flow login session if Google ever asks you to sign in again
 
+## Using your signed-in Chrome account for Google Flow + Google Flow Music (recommended)
+
+Google Flow (`https://flow.google.com/`) and Google Flow Music (`https://www.flowmusic.app/`) spend credits from your signed-in Google account. The most reliable way to automate both without Google flagging a fresh Playwright browser is **Chrome CDP mode**:
+
+1. Double-click **Start Chrome for Flow.cmd** (launches your real Chrome with `--remote-debugging-port=9222` and opens both `flow.google.com` and `flowmusic.app`).
+2. Sign into your Google account once in both tabs and verify your credits are visible.
+3. Set `FLOW_CDP_URL=http://127.0.0.1:9222` in `.env` (and optionally `FLOW_MUSIC_ENABLED=1`, `FLOW_USE_FLOW_REVEAL=1`).
+4. Run `npm run flow:check` to confirm Chrome CDP, Flow Video, and Flow Music are connected.
+5. Generate tracks anytime via `npm run flow:music -- "Warm Indian acoustic guitar instrumental, 88 BPM"`, Telegram `/music <prompt>`, or Flow Studio (**Faceless Ads & Quality**). Every generated track is cached in `data/flow/music-library/` so future reels can reuse tracks at 0 extra credits when `FLOW_MUSIC_REUSE=1`.
+
+> Note on Oracle Linux deployment: Chrome cookies encrypted on Windows (DPAPI) cannot be decrypted when copied directly to Ubuntu Linux. For 24/7 headless Linux runs, sign in directly on Linux (e.g., via X11/VNC) rather than copying a Windows `browser-profile/` folder.
+
+## Hands-off daily Faceless Reels Autopilot
+
+To run faceless Winniee reels automatically every day (shortlist → Gemini script+critic → free Hindi TTS → batched Google Flow story/reveal clips → Google Flow Music → FFmpeg 720×1280 render → Technical QC → Gemini Video QC → optional Instagram auto-publish + Telegram report):
+
+1. Set these flags in `.env`:
+   - `FLOW_DAILY_MODE=faceless`
+   - `FLOW_CDP_URL=http://127.0.0.1:9222`
+   - `FLOW_TTS_PROVIDER=auto` (uses Piper if installed, else `edge-tts`)
+   - `FLOW_USE_FLOW_STORY=1` and/or `FLOW_USE_FLOW_REVEAL=1` (Google Flow credits)
+   - `FLOW_MUSIC_ENABLED=1` and `FLOW_MUSIC_REUSE=1` (Google Flow Music credits + zero-credit cache reuse)
+   - `FLOW_FACELESS_VIDEO_QC=1` and `FLOW_FACELESS_MIN_QC=90`
+   - Optional full hands-off Instagram publishing: `FLOW_FACELESS_AUTOPUBLISH=1` + `FLOW_AUTO_POST=1` + `IG_ACCESS_TOKEN`, `PAGES_DIR`, `PAGES_URL`
+2. Double-click **Start Faceless Autopilot.cmd** (starts Chrome CDP on `:9222` + starts the 24/7 bot), or trigger one reel immediately with `npm run flow:faceless`.
+3. Control anytime from Telegram: `/faceless [keyword]`, `/music [prompt]`, `/daily`, `/pause`, `/resume`, `/status`, `/scores`.
+
 ## Customizing characters or Flow UI selectors
 
 - **Character bible & brand rules:** Edit `data/flow/characters.json` (created automatically on first run with Nisha & Sashi in Hindi).
-- **Google Flow UI changes:** If Google updates Flow's DOM, run with `FLOW_HEADLESS=0 npm run flow` to watch it live, inspect any `debug-scene-*.png` screenshot in `out/flow/<job-id>/`, and update CSS selectors in `data/flow/selectors.json` without editing code.
+- **Google Flow UI changes:** If Google updates Flow's DOM, inspect any `debug-scene-*.png` screenshot in `out/flow/<job-id>/` and update CSS selectors in `data/flow/selectors.json` (or `data/flow/music-selectors.json` for Flow Music) without editing code.
+

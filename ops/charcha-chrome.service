@@ -1,0 +1,16 @@
+[Unit]
+Description=Charcha 24/7 Chrome CDP (:9222) on virtual display for Google Flow & Flow Music
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/charcha-flow
+Environment=DISPLAY=:99
+ExecStart=/opt/charcha-flow/ops/start-oracle-chrome.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

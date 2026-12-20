@@ -544,7 +544,7 @@ def _assemble_reel(
         voice_mix = LEDA_MIX if voice == 'Leda' else 'highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aresample=44100'
         for i, ap in enumerate(audio_paths):
             inputs += ["-i", str(ap)]
-            filters.append(f"[{len(labels)+1}:a]{voice_mix},adelay={round(starts[i]*1000)}:all=1[v{i}]")
+            filters.append(f"[{len(labels)}:a]{voice_mix},adelay={round(starts[i]*1000)}:all=1[v{i}]")
             labels.append(f"[v{i}]")
         filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0,apad=whole_dur={duration}")
         sp.run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", ";".join(filters), "-t", f"{duration:.2f}", "-ac", "2", "-ar", "44100", str(mix)], check=True)

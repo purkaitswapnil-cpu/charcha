@@ -13,6 +13,8 @@
     "flow:watch": "node lib/flow/daemon.mjs watch",
     "flow:setup": "node lib/flow/daemon.mjs setup",
     "flow:login": "node lib/flow/daemon.mjs login",
+    "flow:faceless": "node lib/flow/daemon.mjs faceless",
+    "flow:music": "node lib/flow/daemon.mjs music",
     "flow:daily": "node lib/flow/daemon.mjs daily",
     "flow:check": "node lib/flow/daemon.mjs check",
     "test": "node --test"

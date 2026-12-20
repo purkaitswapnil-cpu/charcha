@@ -1,7 +1,7 @@
 [Unit]
-Description=Charcha Google Flow Reel Automation (24/7 Telegram bot + daily scheduler)
-After=network-online.target
-Wants=network-online.target
+Description=Charcha 24/7 Faceless & Google Flow Reel Automation
+After=network-online.target charcha-chrome.service
+Wants=network-online.target charcha-chrome.service
 
 [Service]
 Type=simple
@@ -10,7 +10,8 @@ WorkingDirectory=/opt/charcha-flow
 EnvironmentFile=/etc/charcha/flow.env
 Environment=FLOW_DATA_DIR=/opt/charcha-flow/data/flow
 Environment=FLOW_OUT_DIR=/opt/charcha-flow/out/flow
-Environment=FLOW_HEADLESS=1
+Environment=FLOW_CDP_URL=http://127.0.0.1:9222
+Environment=FLOW_HEADLESS=0
 Environment=NODE_ENV=production
 ExecStart=/opt/node/bin/node /opt/charcha-flow/lib/flow/daemon.mjs daemon
 Restart=always

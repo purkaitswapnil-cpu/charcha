@@ -180,9 +180,9 @@ with tempfile.TemporaryDirectory() as tmp_str:
         make_music_bed(music_path, duration, cfg.get('style', 'sunroom'))
 
     mix_wav = tmp / 'mix.wav'
-    inputs = ['-i', str(music_path)]
+    inputs = ['-stream_loop', '-1', '-i', str(music_path)]
     filters = [
-        f'[0:a]loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
+        f'[0:a]atrim=0:{duration:.2f},asetpts=PTS-STARTPTS,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=in:st=0:d=0.35,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
     ]
     labels = ['[m]']
     for i, afile in enumerate(audio_files):
@@ -217,9 +217,11 @@ with tempfile.TemporaryDirectory() as tmp_str:
     flow_clip = cfg.get('flowRevealClip')
     if flow_clip and Path(flow_clip).exists():
         offset = max(0.0, float(cfg.get('flowRevealOffset', 0.0)))
-        rev = ',reverse' if cfg.get('reverseFlowReveal', True) else ''
+        rev = ',reverse' if cfg.get('reverseFlowReveal', False) else ''
+        clip_dur = probe_duration(flow_clip)
+        reveal_sec = max(4.0, min(8.0, clip_dur - offset))
         start_f = round(offset * FPS)
-        end_f = start_f + 4 * FPS
+        end_f = start_f + int(math.ceil(reveal_sec * FPS))
         sp.run(
             [
                 ffmpeg, '-v', 'error', '-y', '-i', str(flow_clip),
