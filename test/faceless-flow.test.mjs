@@ -98,6 +98,9 @@ test('standalone script rules reject Nisha/Sashi characters, manufacturing polls
 
 test('provider readiness checks report free Hindi TTS and Nano Banana gating cleanly', async () => {
   await withTempFlowEnv(async () => {
+    process.env.FLOW_TTS_PROVIDER = 'auto';
+    const autoTts = await checkTtsProvider({ geminiApiKey: '' });
+    assert.match(autoTts.provider, /^auto→/);
     process.env.FLOW_TTS_PROVIDER = 'piper';
     const piper = await checkTtsProvider({ geminiApiKey: '' });
     assert.equal(piper.provider, 'piper');
