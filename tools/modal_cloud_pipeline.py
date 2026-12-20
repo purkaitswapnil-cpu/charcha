@@ -57,6 +57,7 @@ flux_image = (
     modal.Image.debian_slim(python_version="3.11")
     .pip_install(
         "torch",
+        "torchvision",
         "diffusers>=0.32.0",
         "transformers>=4.48.0",
         "accelerate>=1.2.0",
@@ -72,6 +73,7 @@ ltx_image = (
     .apt_install("ffmpeg")
     .pip_install(
         "torch",
+        "torchvision",
         "diffusers>=0.32.2",
         "transformers>=4.48.0",
         "accelerate>=1.2.0",
@@ -86,17 +88,22 @@ ltx_image = (
 
 # --- GPU Workers (scale to zero after 60s idle) ---
 
-@app.cls(gpu="L4", image=flux_image, volumes={"/cache": cache_vol}, scaledown_window=60, timeout=180)
+@app.cls(gpu="L4", image=flux_image, volumes={"/cache": cache_vol}, scaledown_window=60, timeout=240)
 class FluxSceneGen:
     @modal.enter()
     def load(self):
         import torch
-        from diffusers import FluxPipeline
+        from diffusers import AutoPipelineForText2Image, DPMSolverMultistepScheduler
 
-        self.pipe = FluxPipeline.from_pretrained(
-            "black-forest-labs/FLUX.1-schnell",
-            torch_dtype=torch.bfloat16,
+        self.pipe = AutoPipelineForText2Image.from_pretrained(
+            "SG161222/RealVisXL_V5.0",
+            torch_dtype=torch.float16,
+            variant="fp16",
+            use_safetensors=True,
         ).to("cuda")
+        self.pipe.scheduler = DPMSolverMultistepScheduler.from_config(
+            self.pipe.scheduler.config, use_karras_sigmas=True
+        )
 
     @modal.method()
     def generate_jpg(self, prompt: str, width: int = 768, height: int = 1280) -> bytes:
@@ -104,15 +111,16 @@ class FluxSceneGen:
         import torch
 
         full_prompt = (
-            "Vertical 9:16 Indian lifestyle editorial photograph, tactile natural daylight, "
-            f"rich warm depth of field. {prompt}. No people, no faces, no text, no logos."
+            "Vertical 9:16 photorealistic Indian lifestyle editorial photograph, tactile natural window daylight, "
+            f"shallow depth of field, 50mm lens. {prompt}. No people, no faces, no text, no logos."
         )
         img = self.pipe(
             prompt=full_prompt,
-            width=(width // 16) * 16,
-            height=(height // 16) * 16,
-            num_inference_steps=4,
-            guidance_scale=0.0,
+            negative_prompt="cartoon, illustration, 3d render, blurry, low quality, faces, people, text, watermark, logo",
+            width=(width // 8) * 8,
+            height=(height // 8) * 8,
+            num_inference_steps=22,
+            guidance_scale=5.5,
             generator=torch.Generator("cuda"),
         ).images[0]
         buf = io.BytesIO()
