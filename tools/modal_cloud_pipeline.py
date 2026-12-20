@@ -82,6 +82,19 @@ def _tg_call(method: str, data: dict | None = None, files: dict | None = None):
     return r.json()
 
 
+def _tg_download_file(file_id: str, out_path: Path):
+    import requests
+
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    meta = _tg_call("getFile", data={"file_id": file_id})
+    fpath = (meta.get("result") or {}).get("file_path")
+    if not fpath:
+        raise RuntimeError("Telegram getFile returned no file_path")
+    r = requests.get(f"https://api.telegram.org/file/bot{token}/{fpath}", timeout=120)
+    r.raise_for_status()
+    out_path.write_bytes(r.content)
+
+
 def _tg_send(text: str, chat_id: str | None = None, reply_markup: dict | None = None):
     cid = str(chat_id or os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
     if not cid:
@@ -715,7 +728,12 @@ def _assemble_reel(
                 elif beats[bi].get("visualKind") == "styled":
                     im = _cover_crop(styled_im, W, H, 1.04 + 0.22 * prog, 0.47 + 0.06 * prog, 0.52 - 0.04 * prog)
                 else:
-                    im = _cover_crop(prod_im, W, H, 1.08 + 0.24 * prog, 0.5, 0.5)
+                    # Two-shot untouched catalogue reveal: smooth wide push-in, then macro botanical detail cut.
+                    if prog < 0.5:
+                        im = _cover_crop(prod_im, W, H, 1.05 + 0.25 * (prog * 2), 0.5, 0.52 - 0.04 * prog)
+                    else:
+                        p2 = (prog - 0.5) * 2
+                        im = _cover_crop(prod_im, W, H, 1.45 + 0.22 * p2, 0.46 + 0.08 * p2, 0.48)
                 im.paste(shade, (0, 0, W, H), mask)
                 d = ImageDraw.Draw(im)
                 draw_text(d, 1028, beats[bi].get("captionTop", ""), 30, cream, serif=False, weight=520)
@@ -731,7 +749,7 @@ def _assemble_reel(
 # --- Cloud Orchestrator Function (CPU-only, ~45-60s end-to-end) ---
 
 @app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=420)
-def produce_cloud_reel(query: str = "", chat_id: str | None = None):
+def produce_cloud_reel(query: str = "", chat_id: str | None = None, flow_file_id: str | None = None):
     _ensure_dirs()
     data_vol.reload()
     state = _read_state()
@@ -747,8 +765,10 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
             tmp = Path(td)
             beat_clips: dict[int, Path] = {}
             used_pexels: set[int] = set()
+            has_fal = bool(os.environ.get("FAL_KEY", "").strip())
+            reveal_mode = "2-shot catalogue macro ($0)"
 
-            # Run Pexels B-roll (Beats 1-2), fal.ai Veo 3.1 (Beat 3), and Sarvam Hindi TTS in parallel!
+            # Run Pexels B-roll (Beats 1-2), Beat 3 reveal (Telegram Flow MP4 / fal.ai Veo / $0 macro), and Hindi TTS in parallel!
             with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
                 tts_fut = pool.submit(_synth_sarvam_tts, beats, tmp)
                 veo_fut = None
@@ -757,8 +777,13 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
                     if b.get("visualKind") == "veo_reveal" or i == 2:
                         veo_idx = i
                         veo_path = tmp / f"veo-{i}.mp4"
-                        veo_prompt = b.get("veoPrompt") or f"Slow luxury macro push-in on {piece.get('name')} handmade botanical resin jewellery"
-                        veo_fut = pool.submit(_generate_fal_veo_clip, prod_url, veo_prompt, veo_path)
+                        if flow_file_id:
+                            reveal_mode = "Google Flow Veo ($0)"
+                            veo_fut = pool.submit(_tg_download_file, flow_file_id, veo_path)
+                        elif has_fal:
+                            reveal_mode = "fal.ai Veo 3.1"
+                            veo_prompt = b.get("veoPrompt") or f"Slow luxury macro push-in on {piece.get('name')} handmade botanical resin jewellery"
+                            veo_fut = pool.submit(_generate_fal_veo_clip, prod_url, veo_prompt, veo_path)
                         break
 
                 # Fetch Beats 1-2 sequentially so we never pick the same Pexels video ID twice.
@@ -788,6 +813,7 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
             "mp4Path": str(out_mp4),
             "duration": dur,
             "voice": voice_label,
+            "revealMode": reveal_mode,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }
         _save_job(job)
@@ -797,7 +823,7 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None):
 
         _tg_send_video(
             out_mp4,
-            f"Winniee 90/100 Cloud Reel [{job_id}] ({dur}s · Pexels 4K + Veo 3.1 + {voice_label})\n{script.get('title')}\n\n{script.get('caption')}",
+            f"Winniee Cloud Reel [{job_id}] ({dur}s · Pexels 4K + {reveal_mode} + {voice_label})\n{script.get('title')}\n\n{script.get('caption')}",
             chat_id=chat_id,
             reply_markup={
                 "inline_keyboard": [
@@ -838,14 +864,20 @@ def telegram_webhook(update: dict):
         return {"ok": True}
 
     msg = update.get("message") or {}
-    text = str(msg.get("text") or "").strip()
+    text = str(msg.get("text") or msg.get("caption") or "").strip()
     cid = str(msg.get("chat", {}).get("id", ""))
-    if not text or (allowed and cid != allowed):
+    video = msg.get("video") or (msg.get("document") if str((msg.get("document") or {}).get("mime_type", "")).startswith("video/") else None)
+    flow_file_id = video.get("file_id") if video else None
+    if (not text and not flow_file_id) or (allowed and cid != allowed):
         return {"ok": True}
 
-    if text.startswith("/faceless"):
+    if flow_file_id and (not text or text.startswith("/faceless")):
         query = re.sub(r"^/faceless(?:@\S+)?\s*", "", text, flags=re.I).strip()
-        _tg_send("Starting 90/100 Cloud Reel (Pexels 4K B-roll + fal.ai Veo 3.1 + Sarvam Hindi). Arrives in ~60s...", chat_id=cid)
+        _tg_send("Got your Google Flow clip! Building 90/100 hybrid reel (Pexels 4K + your Flow reveal + Hindi voice). Arrives in ~25s...", chat_id=cid)
+        produce_cloud_reel.spawn(query=query, chat_id=cid, flow_file_id=flow_file_id)
+    elif text.startswith("/faceless"):
+        query = re.sub(r"^/faceless(?:@\S+)?\s*", "", text, flags=re.I).strip()
+        _tg_send("Starting $0 Cloud Reel (Pexels 4K B-roll + Winniee macro reveal + Hindi voice). Arrives in ~30s...", chat_id=cid)
         produce_cloud_reel.spawn(query=query, chat_id=cid)
     elif text.startswith("/rate"):
         parts = re.sub(r"^/rate(?:@\S+)?\s*", "", text, flags=re.I).strip().split()
