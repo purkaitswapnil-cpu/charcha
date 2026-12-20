@@ -1,5 +1,6 @@
 """Render a 20-28s faceless 9:16 Winniee product ad from a local manifest. Zero network calls."""
 import array
+import colorsys
 import functools
 import json
 import math
@@ -24,7 +25,41 @@ PALETTES = {
     'haldi': ('#3b1706', '#fff6df', '#ffe187'),
     'bloom': ('#281024', '#fff6df', '#ffd6ea'),
 }
-shade, cream, theme = PALETTES.get(cfg.get('style', 'sunroom'), PALETTES['sunroom'])
+
+def rgb_hex(r, g, b):
+    return f'#{max(0, min(255, round(r))):02x}{max(0, min(255, round(g))):02x}{max(0, min(255, round(b))):02x}'
+
+def derive_palette_from_product(im):
+    """Extract a rich dark editorial shade and luminous accent directly from the product's own colours."""
+    sample = im.convert('RGB').resize((64, 64), Image.Resampling.BILINEAR)
+    # Crop slightly inward to focus on the jewellery piece rather than studio corners.
+    crop = sample.crop((10, 10, 54, 54))
+    best_h, best_s, best_score = 0.11, 0.55, -1.0
+    bins = {}
+    for r, g, b in crop.getdata():
+        h, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+        if s < 0.16 or v < 0.14 or v > 0.96:
+            continue
+        bucket = int(h * 24) % 24
+        weight = (s ** 1.4) * (0.4 + 0.6 * v)
+        prev_w, prev_h, prev_s = bins.get(bucket, (0.0, h, s))
+        bins[bucket] = (prev_w + weight, (prev_h * prev_w + h * weight) / (prev_w + weight), (prev_s * prev_w + s * weight) / (prev_w + weight))
+    for w, h, s in bins.values():
+        if w > best_score:
+            best_score, best_h, best_s = w, h, s
+    # Deep editorial shadow shade tuned to the product's dominant botanical hue.
+    sr, sg, sb = colorsys.hsv_to_rgb(best_h, min(0.72, max(0.35, best_s * 0.85)), 0.19)
+    # Soft luminous highlight accent harmonizing with the product.
+    ar, ag, ab = colorsys.hsv_to_rgb(best_h, min(0.45, max(0.22, best_s * 0.55)), 0.99)
+    return rgb_hex(sr * 255, sg * 255, sb * 255), '#fff6df', rgb_hex(ar * 255, ag * 255, ab * 255)
+
+product_im = Image.open(cfg['productImage']).convert('RGB')
+styled_im = Image.open(cfg.get('styledImage') or cfg['productImage']).convert('RGB')
+requested_style = cfg.get('style', 'auto')
+if requested_style in PALETTES:
+    shade, cream, theme = PALETTES[requested_style]
+else:
+    shade, cream, theme = derive_palette_from_product(product_im)
 
 def ease(v):
     return (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
@@ -113,8 +148,6 @@ for idx, beat in enumerate(beats):
     cursor += beat_dur
 duration = max(21.0, min(29.0, math.ceil(cursor + 2.4)))
 
-product_im = Image.open(cfg['productImage']).convert('RGB')
-styled_im = Image.open(cfg.get('styledImage') or cfg['productImage']).convert('RGB')
 backdrops = []
 for b_path in cfg.get('backgroundImages', []):
     if b_path and Path(b_path).exists():
