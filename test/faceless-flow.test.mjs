@@ -107,6 +107,13 @@ test('provider readiness checks report free Hindi TTS and Nano Banana gating cle
     const nb = checkVisualProvider({ geminiApiKey: 'test-key' });
     assert.equal(nb.ready, false);
     assert.match(nb.detail, /FLOW_ALLOW_PAID_API=1/);
+
+    process.env.FLOW_ALLOW_PAID_API = '1';
+    process.env.FLOW_API_SPEND_CAP_USD = '0.02';
+    const capped = checkVisualProvider({ geminiApiKey: 'test-key' });
+    assert.equal(capped.ready, false);
+    assert.match(capped.detail, /spend cap reached/i);
+    delete process.env.FLOW_API_SPEND_CAP_USD;
   });
 });
 
