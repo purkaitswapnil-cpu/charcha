@@ -185,10 +185,11 @@ with tempfile.TemporaryDirectory() as tmp_str:
         f'[0:a]atrim=0:{duration:.2f},asetpts=PTS-STARTPTS,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=in:st=0:d=0.35,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
     ]
     labels = ['[m]']
+    voice_eq = 'highpass=f=85,equalizer=f=300:t=q:w=1:g=-2,highshelf=f=5550:g=-4,loudnorm=I=-16:TP=-2:LRA=7,aresample=44100'
     for i, afile in enumerate(audio_files):
         inputs += ['-i', str(afile)]
         ms = round(starts[i] * 1000)
-        filters.append(f'[{i + 1}:a]highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aresample=44100,adelay={ms}:all=1[v{i}]')
+        filters.append(f'[{i + 1}:a]{voice_eq},adelay={ms}:all=1[v{i}]')
         labels.append(f'[v{i}]')
     filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0")
     sp.run(
