@@ -1,22 +1,11 @@
-"""90/100-Grade 100% Cloud Faceless Winniee Reel Pipeline on Modal (CPU-only, scales to zero).
-
-Replicates the proven 90/100 Haldi hybrid architecture completely in the cloud (zero office laptop, zero Replit):
-- Script & standalone ad critic: Gemini API (with automatic model failover)
-- Beats 1-2 story B-roll: Pexels 4K/HD vertical 9:16 real human-filmed cinema footage (free commercial API)
-- Beat 3 hero jewellery reveal: fal.ai Google Veo 3.1 Fast image-to-video (4s 9:16, ~$0.40/reel, seeded from untouched catalogue photo)
-- Beat 4 & End Card: untouched high-res Winniee styled/product renders with eased macro motion + Jost & Cormorant Garamond typography
-- Voiceover: Sarvam AI Bulbul Indian Hindi TTS (with automatic edge-tts fallback if SARVAM_API_KEY is unset)
-- Assembly & QC: FFmpeg 720x1280 H.264/AAC + ffprobe/blackdetect/volumedetect
-- Control & review: Telegram webhook directly on Modal (/faceless, /rate, /scores, inline buttons)
-
-Deploy once (takes ~15s, CPU only):
-  python -m modal deploy tools/modal_cloud_pipeline.py
+"""Winniee draft automation. No paid fallback or publishing.
+Set MODAL_ZERO_SPEND_CONFIRMED=yes only after verifying workspace limits.
+GEMINI_UNBILLED_CONFIRMED=yes requires a project with billing disabled.
+Leda is the default voice. Optional: stage a cleared /data/music/approved.mp3 (28s minimum).
 """
-import array
-import asyncio
-import base64
 import colorsys
-import concurrent.futures
+import hashlib
+import hmac
 import io
 import json
 import math
@@ -28,10 +17,14 @@ import tempfile
 import time
 import urllib.parse
 import urllib.request
-import wave
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 import modal
+
+if modal.is_local():
+    Request = object
+else:
+    from fastapi import Request
 
 app = modal.App("winniee-charcha-cloud")
 data_vol = modal.Volume.from_name("winniee-charcha-data", create_if_missing=True)
@@ -50,15 +43,14 @@ WINDOW_SIZE = 10
 
 cpu_image = (
     modal.Image.debian_slim(python_version="3.11")
-    .apt_install("ffmpeg", "fonts-dejavu-core")
-    .pip_install("pillow>=11", "fonttools[woff]", "brotli", "edge-tts", "requests", "fastapi[standard]")
+    .apt_install("ffmpeg")
+    .pip_install("pillow>=11", "fonttools[woff]", "brotli", "requests", "fastapi[standard]")
     .add_local_dir("web/fonts", remote_path="/app/fonts", copy=True)
+    .add_local_file('tools/hindi_auditions.py', '/root/hindi_auditions.py', copy=True)
     .run_commands(
-        "python3 -c \""
-        "from fontTools.ttLib import TTFont; "
-        "TTFont('/app/fonts/jost-latin-wght-normal.woff2').save('/app/fonts/jost.ttf'); "
-        "TTFont('/app/fonts/cormorant-garamond-latin-wght-italic.woff2').save('/app/fonts/cormorant-italic.ttf')"
-        "\""
+        "python -c \"from fontTools.ttLib import TTFont; "
+        "f=TTFont('/app/fonts/jost-latin-wght-normal.woff2'); f.flavor=None; f.save('/app/fonts/jost.ttf'); "
+        "f=TTFont('/app/fonts/cormorant-garamond-latin-wght-italic.woff2'); f.flavor=None; f.save('/app/fonts/cormorant-italic.ttf')\""
     )
 )
 
@@ -78,7 +70,8 @@ def _tg_call(method: str, data: dict | None = None, files: dict | None = None):
         raise RuntimeError("TELEGRAM_BOT_TOKEN missing in winniee-charcha-secrets")
     url = f"https://api.telegram.org/bot{token}/{method}"
     r = requests.post(url, data=data or {}, files=files, timeout=120)
-    r.raise_for_status()
+    if not r.ok or not r.json().get('ok'):
+        raise RuntimeError(f'Telegram {method} failed ({r.status_code})')
     return r.json()
 
 
@@ -91,7 +84,8 @@ def _tg_download_file(file_id: str, out_path: Path):
     if not fpath:
         raise RuntimeError("Telegram getFile returned no file_path")
     r = requests.get(f"https://api.telegram.org/file/bot{token}/{fpath}", timeout=120)
-    r.raise_for_status()
+    if not r.ok:
+        raise RuntimeError('Telegram download failed')
     out_path.write_bytes(r.content)
 
 
@@ -122,7 +116,7 @@ def _read_state() -> dict:
         try:
             return json.loads(STATE_FILE.read_text("utf8"))
         except Exception:
-            pass
+            raise RuntimeError('Unreadable automation state') from None
     return {"recentProductIds": [], "recentTitles": []}
 
 
@@ -133,6 +127,8 @@ def _write_state(state: dict):
 
 
 def _load_job(job_id: str) -> dict | None:
+    if not re.fullmatch(r"cloud-[0-9-]+", job_id):
+        return None
     p = JOBS_DIR / f"{job_id}.json"
     if not p.exists():
         return None
@@ -147,10 +143,11 @@ def _save_job(job: dict):
 
 def _read_ratings() -> list[dict]:
     _ensure_dirs()
-    if not RATINGS_FILE.exists():
-        return []
     out = []
-    for line in RATINGS_FILE.read_text("utf8").splitlines():
+    local = DATA_DIR / 'charcha-reviews.json'
+    if local.exists():
+        out.extend(row for row in json.loads(local.read_text()) if row.get("source") == "human")
+    for line in (RATINGS_FILE.read_text('utf8').splitlines() if RATINGS_FILE.exists() else []):
         if not line.strip():
             continue
         try:
@@ -158,8 +155,8 @@ def _read_ratings() -> list[dict]:
             if row.get("source") == "human":
                 out.append(row)
         except Exception:
-            pass
-    return out
+            raise RuntimeError("Unreadable review ledger") from None
+    return sorted(out, key=lambda row: row.get("ratedAt", ""))
 
 
 def _record_human_rating(reel_id: str, score: float, decision: str, note: str = "", title: str = "", product_id: str = "") -> tuple[dict, dict]:
@@ -194,7 +191,7 @@ def _summarize_ratings() -> dict:
     first_by_reel = {}
     for r in rows:
         k = str(r.get("reelId", "")).lower()
-        if k and k not in first_by_reel:
+        if r.get('source') == 'human' and k and k not in first_by_reel:
             first_by_reel[k] = r
     distinct = list(first_by_reel.values())
     window = distinct[-WINDOW_SIZE:]
@@ -228,7 +225,7 @@ def _format_scores() -> str:
     return "\n".join(lines)
 
 
-def _fetch_piece(query: str, recent_ids: list[str]) -> tuple[dict, str, bytes, bytes]:
+def _fetch_piece(query: str, recent_ids: list[str], exact=False) -> tuple[dict, str, bytes, bytes]:
     import requests
 
     url = os.environ.get("FLOW_CATALOG_URL", CATALOG_URL).strip() or CATALOG_URL
@@ -242,8 +239,11 @@ def _fetch_piece(query: str, recent_ids: list[str]) -> tuple[dict, str, bytes, b
             x for x in winniee
             if all(t in f"{x.get('name','')} {x.get('category','')} {' '.join(x.get('colours',[]))} {x.get('text','')}".lower() for t in toks)
         ]
-        if filtered:
-            winniee = filtered
+        if exact:
+            filtered = [x for x in winniee if str(x.get("id")) == query]
+        if not filtered:
+            raise RuntimeError("No catalogue match")
+        winniee = filtered
     fresh = [x for x in winniee if x.get("id") not in set(recent_ids[-30:])]
     pool = fresh or winniee
     piece = random.choice(pool)
@@ -272,15 +272,14 @@ def _call_gemini_json(prompt: str, temperature: float = 0.75) -> dict:
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise RuntimeError("GEMINI_API_KEY missing in winniee-charcha-secrets")
-    base = os.environ.get("GEMINI_API_BASE", "https://generativelanguage.googleapis.com/v1beta").rstrip("/")
-    pref = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash-lite").strip()
-    models = list(dict.fromkeys([pref, "gemini-3.8-flash", "gemini-4-hydrogen", "gemini-4-neon"]))
+    base = "https://generativelanguage.googleapis.com/v1beta"
+    models = ["gemini-4-hydrogen"]
     last_err = None
     for model in models:
-        url = f"{base}/models/{urllib.parse.quote(model)}:generateContent?key={urllib.parse.quote(key)}"
+        url = f"{base}/models/{urllib.parse.quote(model)}:generateContent"
         for _ in range(2):
             r = requests.post(
-                url,
+                url, headers={"x-goog-api-key":key},
                 json={
                     "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                     "generationConfig": {"temperature": temperature, "responseMimeType": "application/json"},
@@ -307,16 +306,16 @@ Product (finished, ready-to-wear Winniee piece — NEVER label as concept or ask
 - Name: {piece.get('name')}
 - Category: {piece.get('category')}
 - Colours: {colours}
-- Details: {piece.get('text') or 'Real preserved flowers in crystal-clear resin'}
+- Details: {piece.get('text') or 'Use only the documented product details'}
 {f"- Avoid repeating recent concepts: {'; '.join(previous_titles[-8:])}" if previous_titles else ""}
 
 Hard rules (90/100 Winniee Haldi benchmark standard):
-1. NO faces, NO Nisha or Sashi characters, NO manufacturing polls, NO invented prices/discounts.
+1. Keep the exact catalogue material, cord, clasp, fastening, colours and shape. Never invent a chain, metal, flower or product feature. A black cord must stay a black cord. Stock footage must show nature or fabric only, never people or jewellery. NO faces, NO Nisha or Sashi characters, NO manufacturing polls, NO invented prices/discounts.
 2. Natural spoken conversational Indian Hindi in Devanagari (sister, mother, best friend, wedding, Haldi, quiet gift memory). Avoid stiff textbook Hindi.
-3. Exactly 4 beats (~5s each):
-   - Beat 1 (visualKind: "story"): scroll-stopping emotional or witty hook; do NOT reveal the jewellery yet. Provide a crisp 2-4 word English `pexelsQuery` for real cinema B-roll matching the product's botanical/colour mood (e.g. "yellow flowers sunlight macro", "warm silk fabric hands", "pink petals water drops") — no faces.
-   - Beat 2 (visualKind: "story"): build curiosity with a second distinct tactile Indian gift/nature scene. Provide a DIFFERENT 2-4 word `pexelsQuery`.
-   - Beat 3 (visualKind: "veo_reveal"): HERO JEWELLERY REVEAL! Provide a vivid English `veoPrompt` for Google Veo 3.1 image-to-video animating the untouched product photo: slow luxury macro camera push-in, warm golden sunlight catching crystal resin edges and preserved petals, soft shallow depth-of-field bokeh, keep the jewellery design 100% unchanged.
+3. Exactly 4 beats (~5s each), assembled only from catalogue photos. Do not request generated video:
+   - Beat 1 (visualKind: "story"): scroll-stopping emotional or witty hook; do NOT reveal the jewellery yet. Provide a crisp 2-4 word English `pexelsQuery` for real cinema B-roll matching the product's botanical/colour mood (e.g. "yellow flowers sunlight macro", "warm folded silk", "pink petals water drops") — no people or faces.
+   - Beat 2 (visualKind: "story"): build curiosity with a second distinct tactile Indian gift/nature scene. Provide a DIFFERENT 2-4 word `pexelsQuery`; nature or fabric only, no people, hands, faces or jewellery.
+   - Beat 3 (visualKind: "veo_reveal"): HERO JEWELLERY REVEAL! Use the untouched product photo only. Describe no feature not present in the catalogue.
    - Beat 4 (visualKind: "styled"): warm emotional/witty payoff line over the styled Winniee shot.
 4. Keep `captionTop` (2-4 words) and `captionBottom` (2-4 punchy words) ultra-crisp in Hinglish/English editorial style.
 
@@ -339,10 +338,10 @@ Return ONLY valid JSON:
 }}"""
     script = _call_gemini_json(prompt, temperature=0.8)
     critique = _call_gemini_json(
-        f"""Score this faceless Hindi Winniee ad out of 100 (Hook/20, Logic/20, Natural Spoken Hindi/20, Beat-3 Reveal Indispensability/20, Faceless Luxury Fit/20).
+        f"""Check hook, logic, natural Hindi and product accuracy against these catalogue details: {piece.get("name")} — {piece.get("text")}.
 Flag any Nisha/Sashi mention, faces, manufacturing polls, early jewellery reveal in Beat 1-2, or stiff translation.
 Script: {json.dumps(script, ensure_ascii=False)}
-Return JSON: {{"overall": 88, "verdict": "pass or revise", "fix": "concrete fixes if revise else empty"}}""",
+Return JSON: {{"verdict": "pass or revise", "fix": "concrete fixes if revise else empty"}}""",
         temperature=0.2,
     )
     if critique.get("verdict") == "revise" and critique.get("fix"):
@@ -353,7 +352,28 @@ Return JSON: {{"overall": 88, "verdict": "pass or revise", "fix": "concrete fixe
     return script
 
 
-# --- Media Providers: Pexels 4K B-Roll, fal.ai Veo 3.1, Sarvam Hindi TTS ---
+def _validate_product_copy(script: dict, piece: dict):
+    facts = " ".join(
+        str(piece.get(field, ""))
+        for field in ("name", "category", "text")
+    ).casefold()
+    copy = " ".join(
+        [str(script.get("title", "")), str(script.get("tagline", "")), str(script.get("caption", ""))]
+        + [str(value) for beat in script.get("beats", []) for value in beat.values()]
+    ).casefold()
+    claims = {
+        ("rope", "रस्सी"): ("rope", "रस्सी"),
+        ("chain", "चेन"): ("chain", "चेन"),
+        ("cord", "डोरी"): ("cord", "डोरी"),
+        ("earring", "earrings", "झुमके"): ("earring", "earrings", "झुमके"),
+        ("necklace", "necklaces", "हार"): ("necklace", "necklaces", "हार"),
+        ("pendant", "pendants", "लॉकेट"): ("pendant", "pendants", "लॉकेट"),
+        ("bracelet", "bracelets", "कंगन"): ("bracelet", "bracelets", "कंगन"),
+    }
+    for allowed_terms, copy_terms in claims.items():
+        if any(term in copy for term in copy_terms) and not any(term in facts for term in allowed_terms):
+            raise ValueError("Product details need correction before rendering")
+
 
 def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int]) -> int:
     import requests
@@ -365,7 +385,7 @@ def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int
             "and add PEXELS_API_KEY to your Modal secret."
         )
     headers = {"Authorization": api_key}
-    fallbacks = [query, "flowers sunlight macro", "petals nature light", "golden hour botanical"]
+    fallbacks = [query]
     for q in fallbacks:
         if not q:
             continue
@@ -378,12 +398,12 @@ def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int
         if not r.ok:
             continue
         videos = r.json().get("videos") or []
-        random.shuffle(videos)
+
         for v in videos:
             vid = int(v.get("id", 0))
             if vid in exclude_ids:
                 continue
-            if float(v.get("duration") or 0) < 4:
+            if float(v.get("duration") or 0) < 7:
                 continue
             files = [
                 f for f in (v.get("video_files") or [])
@@ -391,11 +411,6 @@ def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int
                 and (f.get("height") or 0) >= (f.get("width") or 0)
                 and 720 <= (f.get("width") or 0) <= 1440
             ]
-            if not files:
-                files = [
-                    f for f in (v.get("video_files") or [])
-                    if f.get("file_type") == "video/mp4" and (f.get("width") or 0) >= 720
-                ]
             if not files:
                 continue
             files.sort(key=lambda x: abs((x.get("width") or 720) - 1080))
@@ -405,118 +420,6 @@ def _fetch_pexels_vertical_clip(query: str, out_path: Path, exclude_ids: set[int
             return vid
     raise RuntimeError(f"Pexels returned no vertical HD B-roll for query '{query}'")
 
-
-def _generate_fal_veo_clip(image_url: str, prompt: str, out_path: Path):
-    import requests
-
-    fal_key = os.environ.get("FAL_KEY", "").strip()
-    if not fal_key:
-        raise RuntimeError(
-            "FAL_KEY missing in winniee-charcha-secrets. Get your key at https://fal.ai/dashboard/keys "
-            "and add FAL_KEY to your Modal secret."
-        )
-    model = os.environ.get("FAL_VEO_MODEL", "fal-ai/veo3.1/fast/image-to-video").strip()
-    headers = {"Authorization": f"Key {fal_key}", "Content-Type": "application/json"}
-    payload = {
-        "prompt": (
-            f"Luxury vertical 9:16 macro jewellery cinematography, natural golden daylight, subtle camera glide, "
-            f"crystal resin glint. {prompt}. Keep the jewellery shape, petals, and metal 100% unchanged."
-        ),
-        "image_url": image_url,
-        "aspect_ratio": "9:16",
-        "duration": "4s",
-        "resolution": "720p",
-        "generate_audio": False,
-        "auto_fix": True,
-        "negative_prompt": "faces, people, text, watermark, logo, distorted jewellery, deformed petals, blurry, cartoon",
-    }
-    sub = requests.post(f"https://queue.fal.run/{model}", headers=headers, json=payload, timeout=45)
-    if not sub.ok:
-        raise RuntimeError(f"fal.ai Veo submit failed ({sub.status_code}): {sub.text[:300]}")
-    meta = sub.json()
-    status_url = meta.get("status_url")
-    response_url = meta.get("response_url")
-    if not status_url or not response_url:
-        video_url = (meta.get("video") or {}).get("url")
-        if video_url:
-            out_path.write_bytes(requests.get(video_url, timeout=90).content)
-            return
-        raise RuntimeError(f"Unexpected fal.ai queue response: {str(meta)[:300]}")
-
-    deadline = time.time() + 240
-    while time.time() < deadline:
-        st = requests.get(status_url, headers=headers, timeout=30)
-        st.raise_for_status()
-        sdata = st.json()
-        state = sdata.get("status")
-        if state == "COMPLETED":
-            break
-        if state in ("FAILED", "CANCELLED"):
-            raise RuntimeError(f"fal.ai Veo job {state}: {str(sdata)[:300]}")
-        time.sleep(3)
-    else:
-        raise RuntimeError("fal.ai Veo timed out after 240s")
-
-    res = requests.get(response_url, headers=headers, timeout=45)
-    res.raise_for_status()
-    rdata = res.json()
-    video_url = (rdata.get("video") or {}).get("url")
-    if not video_url:
-        raise RuntimeError(f"fal.ai Veo completed without video URL: {str(rdata)[:300]}")
-    vid = requests.get(video_url, timeout=120)
-    vid.raise_for_status()
-    out_path.write_bytes(vid.content)
-
-
-def _synth_sarvam_tts(beats: list[dict], out_dir: Path) -> tuple[list[Path], str]:
-    import requests
-
-    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
-    if not api_key:
-        paths = asyncio.run(_synth_edge_tts(beats, out_dir))
-        return paths, "edge-tts (fallback)"
-
-    model = os.environ.get("SARVAM_MODEL", "bulbul:v3").strip() or "bulbul:v3"
-    speaker = os.environ.get("SARVAM_SPEAKER", "priya").strip() or "priya"
-    headers = {"api-subscription-key": api_key, "Content-Type": "application/json"}
-    paths = []
-    for i, b in enumerate(beats):
-        payload = {
-            "text": b["lineHindi"],
-            "language_code": "hi-IN",
-            "model": model,
-            "speaker": speaker,
-            "pace": 1.0,
-            "temperature": 0.6,
-            "speech_sample_rate": 24000,
-            "enable_preprocessing": True,
-        }
-        r = requests.post("https://api.sarvam.ai/text-to-speech", headers=headers, json=payload, timeout=45)
-        if not r.ok:
-            raise RuntimeError(f"Sarvam TTS failed ({r.status_code}): {r.text[:300]}")
-        audios = r.json().get("audios") or []
-        if not audios:
-            raise RuntimeError("Sarvam TTS returned empty audios list")
-        p = out_dir / f"vo-{i}.wav"
-        p.write_bytes(base64.b64decode(audios[0]))
-        paths.append(p)
-    return paths, f"Sarvam {model} ({speaker})"
-
-
-async def _synth_edge_tts(beats: list[dict], out_dir: Path) -> list[Path]:
-    import edge_tts
-
-    voice = os.environ.get("FLOW_EDGE_VOICE", "hi-IN-SwaraNeural").strip() or "hi-IN-SwaraNeural"
-    paths = []
-    for i, b in enumerate(beats):
-        p = out_dir / f"vo-{i}.mp3"
-        comm = edge_tts.Communicate(b["lineHindi"], voice=voice, rate="+2%")
-        await comm.save(str(p))
-        paths.append(p)
-    return paths
-
-
-# --- Palette, Music Bed, Editorial Assembly & Technical QC ---
 
 def _derive_palette(prod_bytes: bytes) -> tuple[str, str, str]:
     from PIL import Image
@@ -537,42 +440,6 @@ def _derive_palette(prod_bytes: bytes) -> tuple[str, str, str]:
     ar, ag, ab = colorsys.hsv_to_rgb(best_h, min(0.42, max(0.20, best_s * 0.50)), 0.99)
     hx = lambda r, g, b: f"#{round(r*255):02x}{round(g*255):02x}{round(b*255):02x}"
     return hx(sr, sg, sb), "#fff8ea", hx(ar, ag, ab)
-
-
-def _make_warm_underscore(path: Path, duration: float):
-    """Generates a soft warm acoustic Rhodes-like chord bed, filtered later in FFmpeg."""
-    sr = 44100
-    prog = [(62, 66, 69, 73), (59, 62, 66, 71), (55, 59, 62, 66), (57, 61, 64, 69)]
-    total = int(sr * (duration + 1.5))
-    buf = [0.0] * total
-    bar = int(sr * 3.2)
-    for b in range(total // bar + 1):
-        chord = prog[b % len(prog)]
-        start = b * bar
-        span = min(int(sr * 3.8), total - start)
-        for idx, midi in enumerate(chord):
-            freq = math.tau * 440.0 * (2 ** ((midi - 69) / 12))
-            offset = int(idx * 0.045 * sr)
-            gain = 0.042 if idx == 0 else 0.026
-            for j in range(max(0, span - offset)):
-                t = j / sr
-                env = min(1.0, t / 0.18) * math.exp(-0.62 * t)
-                buf[start + offset + j] += gain * env * (
-                    0.78 * math.sin(freq * t)
-                    + 0.16 * math.sin(freq * 2.0 * t) * math.exp(-1.8 * t)
-                    + 0.06 * math.sin(freq * 0.5 * t)
-                )
-    with wave.open(str(path), "wb") as out:
-        out.setparams((2, 2, sr, 0, "NONE", ""))
-        samples = array.array(
-            "h",
-            (
-                max(-32000, min(32000, int(22000 * min(1.0, (total - i) / 22050.0) * v)))
-                for i, s in enumerate(buf)
-                for v in (s, 0.90 * s + 0.14 * buf[max(0, i - 11025)])
-            ),
-        )
-        out.writeframes(samples.tobytes())
 
 
 def _probe_dur(path: Path) -> float:
@@ -614,15 +481,18 @@ def _assemble_reel(
     prod_bytes: bytes,
     styled_bytes: bytes,
     palette: tuple[str, str, str],
+    voice: str,
+    bed: Path | None = None,
 ):
+    from hindi_auditions import LEDA_MIX
     from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 
     W, H, FPS = 720, 1280, 24
     shade, cream, theme = palette
     ease = lambda v: (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
 
-    jost_path = "/app/fonts/jost.ttf" if os.path.exists("/app/fonts/jost.ttf") else "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
-    serif_path = "/app/fonts/cormorant-italic.ttf" if os.path.exists("/app/fonts/cormorant-italic.ttf") else "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
+    jost_path = '/app/fonts/jost.ttf'
+    serif_path = '/app/fonts/cormorant-italic.ttf'
 
     font_cache = {}
     def get_font(size: int, serif: bool = False, weight: int = 560):
@@ -651,7 +521,9 @@ def _assemble_reel(
     for i, _ in enumerate(beats):
         starts.append(cursor)
         cursor += max(4.2, _probe_dur(audio_paths[i]) + 0.55)
-    duration = max(21.0, min(28.5, math.ceil(cursor + 2.35)))
+    duration = max(23, math.ceil(cursor + 2.35))
+    if duration > 28:
+        raise ValueError("Narration too long")
 
     # Subtle bottom-only luxury scrim (keeps the upper 72% of the frame crystal clear).
     mask = Image.new("L", (1, H))
@@ -663,19 +535,18 @@ def _assemble_reel(
 
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
-        bed = tmp / "bed.wav"
-        _make_warm_underscore(bed, duration)
         mix = tmp / "mix.wav"
-        inputs = ["-i", str(bed)]
-        filters = [
-            f"[0:a]lowpass=f=1800,aecho=0.8:0.88:55:0.32,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration-1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]"
-        ]
-        labels = ["[m]"]
+        inputs, filters, labels = [], [], []
+        if bed:
+            inputs.extend(["-i", str(bed)])
+            filters.append(f"[0:a]loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=out:st={duration-1.2:.2f}:d=1.15[m]")
+            labels.append("[m]")
+        voice_mix = LEDA_MIX if voice == 'Leda' else 'highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aresample=44100'
         for i, ap in enumerate(audio_paths):
             inputs += ["-i", str(ap)]
-            filters.append(f"[{i+1}:a]highpass=f=80,loudnorm=I=-15:TP=-2:LRA=7,aresample=44100,adelay={round(starts[i]*1000)}:all=1[v{i}]")
+            filters.append(f"[{len(labels)+1}:a]{voice_mix},adelay={round(starts[i]*1000)}:all=1[v{i}]")
             labels.append(f"[v{i}]")
-        filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0")
+        filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0,apad=whole_dur={duration}")
         sp.run(["ffmpeg", "-v", "error", "-y"] + inputs + ["-filter_complex", ";".join(filters), "-t", f"{duration:.2f}", "-ac", "2", "-ar", "44100", str(mix)], check=True)
 
         clip_frames: dict[int, list[Path]] = {}
@@ -683,10 +554,12 @@ def _assemble_reel(
             sub = tmp / f"c{idx}"
             sub.mkdir()
             sp.run(
-                ["ffmpeg", "-v", "error", "-y", "-i", str(cp), "-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}", "-q:v", "2", str(sub / "f%04d.jpg")],
+                ["ffmpeg", "-v", "error", "-y", "-i", str(cp), "-t", "9", "-vf", f"fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}", "-q:v", "2", str(sub / "f%04d.jpg")],
                 check=True,
             )
             clip_frames[idx] = sorted(sub.glob("f*.jpg"))
+            if not clip_frames[idx]:
+                raise RuntimeError("Empty shot")
 
         proc = sp.Popen(
             [
@@ -719,12 +592,15 @@ def _assemble_reel(
                 d = ImageDraw.Draw(im)
                 draw_text(d, 1020, "W I N N I E E", 21, theme, serif=False, weight=580)
                 draw_text(d, 1084, script.get("title", "Winniee"), 52, cream, serif=True)
-                draw_text(d, 1146, script.get("tagline", "Real flowers preserved in resin."), 23, cream, serif=False, weight=460)
+                draw_text(d, 1146, script.get("tagline", "Winniee"), 23, cream, serif=False, weight=460)
             else:
                 frames = clip_frames.get(bi)
                 if frames:
-                    fi = min(len(frames) - 1, int(dt * FPS))
+                    fi = min(len(frames)-1, int(dt / (beat_end-beat_start) * min(len(frames),round(FPS*(beat_end-beat_start)))))
                     im = Image.open(frames[fi]).convert("RGB")
+                elif bi < 2:
+                    # No stock key: use genuine detail crops, never synthesize replacement jewellery.
+                    im = _cover_crop(styled_im if bi == 0 else prod_im, W, H, 1.9 - .38*prog, .42+.16*prog, .51)
                 elif beats[bi].get("visualKind") == "styled":
                     im = _cover_crop(styled_im, W, H, 1.04 + 0.22 * prog, 0.47 + 0.06 * prog, 0.52 - 0.04 * prog)
                 else:
@@ -746,84 +622,114 @@ def _assemble_reel(
     _qc_reel(out_mp4)
 
 
-# --- Cloud Orchestrator Function (CPU-only, ~45-60s end-to-end) ---
+def _allowed():
+    return (
+        os.getenv('MODAL_ZERO_SPEND_CONFIRMED') == 'yes'
+        and os.getenv('GEMINI_UNBILLED_CONFIRMED') == 'yes'
+        and bool(os.getenv('GEMINI_API_KEY'))
+        and bool(os.getenv('TELEGRAM_BOT_TOKEN'))
+        and bool(os.getenv('TELEGRAM_CHAT_ID'))
+    )
 
-@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=420)
-def produce_cloud_reel(query: str = "", chat_id: str | None = None, flow_file_id: str | None = None):
+
+@app.function(image=cpu_image, volumes={'/data':data_vol}, secrets=secrets, timeout=420, retries=0, max_containers=1)
+def audition_voices():
+    from hindi_auditions import audition
+    if not _allowed():
+        return 'Paused: verify billing limits first'
+    folder = DATA_DIR / 'haldi-auditions'
+    data_vol.reload()
+    try:
+        audition(folder)
+        for path in sorted(folder.glob('haldi-voice-?.mp3')):
+            with path.open('rb') as audio:
+                _tg_call('sendAudio', data={'chat_id':os.environ['TELEGRAM_CHAT_ID'], 'title':path.stem}, files={'audio':audio})
+    finally:
+        data_vol.commit()
+
+
+@app.function(image=cpu_image, volumes={'/data':data_vol}, secrets=secrets, timeout=420, retries=0, max_containers=1)
+def produce_cloud_reel(query: str = "", chat_id: str | None = None, flow_file_id: str | None = None, daily: bool = False):
     _ensure_dirs()
     data_vol.reload()
     state = _read_state()
-    job_id = f"cloud-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    job_id = f"cloud-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S-%f')}"
     try:
-        piece, prod_url, prod_bytes, styled_bytes = _fetch_piece(query, state.get("recentProductIds", []))
-        script = _generate_faceless_script(piece, state.get("recentTitles", []))
-        beats = script["beats"][:4]
-        script["beats"] = beats
-        palette = _derive_palette(prod_bytes)
-
+        from hindi_auditions import speak, VOICES, DEFAULT_VOICE
+        if not _allowed() or _summarize_ratings()['pauseForDecision']:
+            return _tg_send('Paused: check spend controls or ten-review limit.', chat_id)
+        if not os.getenv('TELEGRAM_CHAT_ID') or not os.getenv('TELEGRAM_BOT_TOKEN'):
+            return
+        if daily:
+            today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+            if not _daily_enabled() or state.get('lastDaily') == today:
+                return
+            pending = state.get('pendingReview')
+            if pending and not any(r['reelId'] == pending and r.get('source') == 'human' for r in _read_ratings()):
+                return
+            recent = set(state.get('recentProductIds', [])) | {r.get('productId') for r in _read_ratings()}
+            query = next((pid for pid in _shortlist() if pid not in recent), '')
+            if not query:
+                _pause()
+                return _tg_send('Daily paused: no fresh shortlisted products. Update /shortlist then /resume.')
+        voice_label = os.getenv('WINNIEE_VOICE') or DEFAULT_VOICE
+        if voice_label not in VOICES:
+            return _tg_send('Paused: choose an audition voice before rendering.', chat_id)
+        music = DATA_DIR / 'music/approved.mp3'
+        if not music.is_file() or _probe_dur(music) < 28:
+            music = None
+        piece, _, prod_bytes, styled_bytes = _fetch_piece(query, state.get('recentProductIds', []), exact=daily or bool(flow_file_id) or query.startswith('w-'))
+        script = _generate_faceless_script(piece, state.get('recentTitles', []))
+        _validate_product_copy(script, piece)
+        beats = script['beats']
+        if [b['visualKind'] for b in beats] != ['story','story','veo_reveal','styled']:
+            raise ValueError('Story order invalid')
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            beat_clips: dict[int, Path] = {}
-            used_pexels: set[int] = set()
-            has_fal = bool(os.environ.get("FAL_KEY", "").strip())
-            reveal_mode = "2-shot catalogue macro ($0)"
-
-            # Run Pexels B-roll (Beats 1-2), Beat 3 reveal (Telegram Flow MP4 / fal.ai Veo / $0 macro), and Hindi TTS in parallel!
-            with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-                tts_fut = pool.submit(_synth_sarvam_tts, beats, tmp)
-                veo_fut = None
-                veo_idx = 2
-                for i, b in enumerate(beats):
-                    if b.get("visualKind") == "veo_reveal" or i == 2:
-                        veo_idx = i
-                        veo_path = tmp / f"veo-{i}.mp4"
-                        if flow_file_id:
-                            reveal_mode = "Google Flow Veo ($0)"
-                            veo_fut = pool.submit(_tg_download_file, flow_file_id, veo_path)
-                        elif has_fal:
-                            reveal_mode = "fal.ai Veo 3.1"
-                            veo_prompt = b.get("veoPrompt") or f"Slow luxury macro push-in on {piece.get('name')} handmade botanical resin jewellery"
-                            veo_fut = pool.submit(_generate_fal_veo_clip, prod_url, veo_prompt, veo_path)
-                        break
-
-                # Fetch Beats 1-2 sequentially so we never pick the same Pexels video ID twice.
-                for i, b in enumerate(beats):
-                    if i == veo_idx or b.get("visualKind") == "styled":
-                        continue
-                    p_clip = tmp / f"pexels-{i}.mp4"
-                    vid = _fetch_pexels_vertical_clip(b.get("pexelsQuery") or "flowers sunlight macro", p_clip, used_pexels)
-                    used_pexels.add(vid)
-                    beat_clips[i] = p_clip
-
-                audio_paths, voice_label = tts_fut.result()
-                if veo_fut is not None:
-                    veo_fut.result()
-                    beat_clips[veo_idx] = tmp / f"veo-{veo_idx}.mp4"
-
-            out_mp4 = DATA_DIR / f"{job_id}.mp4"
-            _assemble_reel(out_mp4, script, audio_paths, beat_clips, prod_bytes, styled_bytes, palette)
+            clips, used, audio_paths = {}, set(), []
+            for i in ((0,1) if os.getenv("PEXELS_API_KEY") else ()):
+                clips[i] = tmp / f'story-{i}.mp4'
+                used.add(_fetch_pexels_vertical_clip(beats[i]['pexelsQuery'],clips[i],used))
+            reveal_mode = 'Catalogue macro'
+            if flow_file_id:
+                clips[2] = tmp / 'opening.mp4'
+                _tg_download_file(flow_file_id, clips[2])
+                if not 3.9 <= _probe_dur(clips[2]) <= 4.1:
+                    return _tg_send('Paused: send a trimmed 4-second opening shot.',chat_id)
+                reveal_mode = 'Supplied opening shot'
+            for i, beat in enumerate(beats):
+                wav = tmp / f'line-{i}.wav'
+                speak(beat['lineHindi'],voice_label,wav)
+                audio_paths.append(wav)
+            out_mp4 = DATA_DIR / f'{job_id}.mp4'
+            _assemble_reel(out_mp4, script, audio_paths, clips, prod_bytes, styled_bytes, _derive_palette(prod_bytes), voice_label, music)
             dur = round(_probe_dur(out_mp4), 2)
 
         job = {
             "id": job_id,
             "status": "awaiting_human_review",
             "productId": piece.get("id"),
+            "productName": piece.get("name"),
             "title": script.get("title"),
             "caption": script.get("caption"),
             "mp4Path": str(out_mp4),
             "duration": dur,
             "voice": voice_label,
+            "music": bool(music),
             "revealMode": reveal_mode,
             "createdAt": datetime.now(timezone.utc).isoformat(),
         }
         _save_job(job)
+        state['pendingReview'] = job_id
+        if daily:
+            state['lastDaily'] = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
         state["recentProductIds"] = (state.get("recentProductIds", []) + [piece.get("id")])[-40:]
         state["recentTitles"] = (state.get("recentTitles", []) + [script.get("title")])[-20:]
         _write_state(state)
 
         _tg_send_video(
             out_mp4,
-            f"Winniee Cloud Reel [{job_id}] ({dur}s · Pexels 4K + {reveal_mode} + {voice_label})\n{script.get('title')}\n\n{script.get('caption')}",
+            f"Winniee Cloud Reel [{job_id}] ({dur}s · {'Pexels' if 0 in clips else 'Catalogue'} + {reveal_mode} + {voice_label} · {'music' if music else 'voice only'})\n{script.get('title')}\n\n{script.get('caption')}",
             chat_id=chat_id,
             reply_markup={
                 "inline_keyboard": [
@@ -837,24 +743,87 @@ def produce_cloud_reel(query: str = "", chat_id: str | None = None, flow_file_id
         _tg_send(f"Rate this reel (first rating):\n/rate {job_id} <0-100> <approve|revise|reject> <short note>", chat_id=chat_id)
         return job
     except Exception as exc:
-        _tg_send(f"Paused [{job_id}] on Modal Cloud: {exc}", chat_id=chat_id)
-        raise
+        if daily:
+            _pause()
+        _tg_send(f"Paused [{job_id}]: {type(exc).__name__}. Check provider quota and /scores before /resume. No paid fallback.", chat_id=chat_id)
+        raise RuntimeError(type(exc).__name__) from None
+
+
+CONTROL = DATA_DIR / 'daily.json'
+QUEUE = DATA_DIR / 'shortlist.json'
+
+
+def _shortlist():
+    return json.loads(QUEUE.read_text()) if QUEUE.exists() else []
+
+
+def _daily_enabled():
+    return CONTROL.exists() and json.loads(CONTROL.read_text()).get('enabled') is True
+
+
+def _pause():
+    CONTROL.write_text(json.dumps({'enabled': False}))
+    data_vol.commit()
+
+
+def _webhook_secret():
+    return hmac.new(os.environ['TELEGRAM_BOT_TOKEN'].encode(), b'winniee-telegram-webhook-v1', hashlib.sha256).hexdigest()
+
+
+@app.function(image=cpu_image, volumes={'/data': data_vol}, secrets=secrets, schedule=modal.Cron('30 4 * * *'), retries=0, max_containers=1)
+def daily_draft():
+    data_vol.reload()
+    if not _daily_enabled():
+        return
+    if not _allowed() or _summarize_ratings()['pauseForDecision']:
+        _pause()
+        return _tg_send('Daily drafts paused: check spending controls and /scores.')
+    produce_cloud_reel.spawn(daily=True)
+
+
+@app.function(image=cpu_image, volumes={'/data': data_vol}, secrets=secrets, max_containers=1)
+def preflight():
+    data_vol.reload()
+    return {
+        "telegramConfigured": bool(os.getenv("TELEGRAM_BOT_TOKEN") and os.getenv("TELEGRAM_CHAT_ID")),
+        "geminiConfigured": bool(os.getenv("GEMINI_API_KEY")),
+        "pexelsConfigured": bool(os.getenv("PEXELS_API_KEY")),
+        "unbilledGeminiConfirmed": os.getenv("GEMINI_UNBILLED_CONFIRMED") == "yes",
+        "zeroSpendConfirmed": os.getenv("MODAL_ZERO_SPEND_CONFIRMED") == "yes",
+        "shortlistCount": len(_shortlist()),
+        "firstRatingCount": _summarize_ratings()["distinctCount"],
+        "dailyEnabled": _daily_enabled(),
+    }
+
+
+@app.function(image=cpu_image, secrets=secrets, retries=0)
+def connect_bot(url: str):
+    if not url or url != modal.Function.from_name('winniee-charcha-cloud', 'telegram_webhook').get_web_url():
+        raise ValueError('Unexpected webhook URL')
+    _tg_call('setWebhook', {'url':url, 'secret_token':_webhook_secret(), 'max_connections':1})
 
 
 # --- Telegram Webhook (Control everything from your phone, zero laptop needed) ---
 
-@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=60)
+@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, timeout=60, max_containers=1)
 @modal.fastapi_endpoint(method="POST", label="telegram-webhook")
-def telegram_webhook(update: dict):
+async def telegram_webhook(request: Request):
+    if not hmac.compare_digest(request.headers.get('X-Telegram-Bot-Api-Secret-Token', ''), _webhook_secret()):
+        return {'ok': True}
+    update = await request.json()
     allowed = str(os.environ.get("TELEGRAM_CHAT_ID", "")).strip()
     data_vol.reload()
 
+    if not allowed:
+        return {"ok": True}
     if "callback_query" in update:
         cb = update["callback_query"]
         cid = str(cb.get("message", {}).get("chat", {}).get("id", ""))
         if allowed and cid != allowed:
             return {"ok": True}
         action, _, job_id = str(cb.get("data", "")).partition(":")
+        if action not in ('capprove','creject'):
+            return {'ok': True}
         job = _load_job(job_id)
         _tg_call("answerCallbackQuery", data={"callback_query_id": cb["id"], "text": "Updated"})
         if job:
@@ -871,32 +840,64 @@ def telegram_webhook(update: dict):
     if (not text and not flow_file_id) or (allowed and cid != allowed):
         return {"ok": True}
 
-    if flow_file_id and (not text or text.startswith("/faceless")):
-        query = re.sub(r"^/faceless(?:@\S+)?\s*", "", text, flags=re.I).strip()
-        _tg_send("Got your Google Flow clip! Building 90/100 hybrid reel (Pexels 4K + your Flow reveal + Hindi voice). Arrives in ~25s...", chat_id=cid)
-        produce_cloud_reel.spawn(query=query, chat_id=cid, flow_file_id=flow_file_id)
-    elif text.startswith("/faceless"):
-        query = re.sub(r"^/faceless(?:@\S+)?\s*", "", text, flags=re.I).strip()
-        _tg_send("Starting $0 Cloud Reel (Pexels 4K B-roll + Winniee macro reveal + Hindi voice). Arrives in ~30s...", chat_id=cid)
-        produce_cloud_reel.spawn(query=query, chat_id=cid)
-    elif text.startswith("/rate"):
+    command = text.split(maxsplit=1)[0].split('@', 1)[0].lower() if text else ''
+    if command == '/pause':
+        _pause()
+        _tg_send('Daily drafts off. An active render may still finish.',cid)
+    elif command == '/shortlist':
+        ids = list(dict.fromkeys(text.split()[1:]))
+        if ids and len(ids) <= 50 and all(re.fullmatch(r'w-[a-z0-9-]+', x) for x in ids):
+            QUEUE.write_text(json.dumps(ids))
+            data_vol.commit()
+        elif ids:
+            return _tg_send('Use /shortlist followed by up to 50 exact w- product IDs.',cid)
+        _tg_send('Daily shortlist: ' + (', '.join(_shortlist()) or 'empty'),cid)
+    elif command == '/resume':
+        pending = _read_state().get('pendingReview')
+        rated_pending = not pending or any(row.get('reelId') == pending for row in _read_ratings())
+        if not _allowed() or not _shortlist() or not rated_pending or _summarize_ratings()['pauseForDecision']:
+            _tg_send('Paused: check spend limits, API access, /shortlist and /scores.',cid)
+        else:
+            CONTROL.write_text(json.dumps({'enabled':True}))
+            data_vol.commit()
+            _tg_send('Daily drafts enabled at 10:00 IST. /pause to stop. No publishing.',cid)
+    elif command == '/audition':
+        if _allowed():
+            audition_voices.spawn()
+        else:
+            _tg_send('Paused: verify zero-spend controls first.',cid)
+    elif re.match(r'^/faceless(?:@\S+)?(?:\s|$)', text):
+        query = re.sub(r'^/faceless(?:@\S+)?\s*', '', text).strip()
+        if not _allowed() or _summarize_ratings()['pauseForDecision']:
+            _tg_send('Paused: check spend controls or ten-review limit.',cid)
+        elif flow_file_id and not query:
+            _tg_send('Include the exact product ID with the opening clip.',cid)
+        else:
+            produce_cloud_reel.spawn(query=query,chat_id=cid,flow_file_id=flow_file_id)
+    elif command == '/rate':
         parts = re.sub(r"^/rate(?:@\S+)?\s*", "", text, flags=re.I).strip().split()
         if len(parts) < 3:
             _tg_send("Usage: /rate <jobId> <0-100> <approve|revise|reject> [note]", chat_id=cid)
         else:
             jid, sc, dec, *note = parts
-            job = _load_job(jid) or {}
+            job = _load_job(jid)
+            if not job:
+                _tg_send("Unknown reel ID.",cid)
+                return {"ok":True}
             try:
                 entry, _ = _record_human_rating(jid, float(sc), dec, " ".join(note), job.get("title", ""), job.get("productId", ""))
+                job['status'] = {'approve':'final_approved','revise':'needs_revision','reject':'rejected'}[entry['decision']]
+                job['humanRating'] = entry
+                _save_job(job)
                 _tg_send(f"Recorded {entry['score']}/100 ({entry['decision']}) for {entry['reelId']}.\n\n{_format_scores()}", chat_id=cid)
             except Exception as e:
                 _tg_send(f"Rating error: {e}", chat_id=cid)
-    elif text.startswith("/scores"):
+    elif command == '/scores':
         _tg_send(_format_scores(), chat_id=cid)
-    elif text.startswith("/start") or text.startswith("/help"):
+    elif command in ('/start', '/help'):
         _tg_send(
-            "Winniee 90/100 Cloud Reel Bot (Modal)\n"
-            "/faceless [keyword] — generate reel (Pexels 4K + Veo 3.1 + Sarvam Hindi)\n"
+            "Winniee review bot (Modal)\n/shortlist [IDs] — view or replace daily list\n/resume — 10 AM IST drafts\n/pause — stop daily drafts\n"
+            "/audition — compare three Hindi readings\n/faceless [keyword] — review draft; for a 4s opening MP4 use exact product ID\n"
             "/rate <jobId> <0-100> <approve|revise|reject> [note] — log first human rating\n"
             "/scores — show 10-reel quality tracker",
             chat_id=cid,
@@ -904,28 +905,34 @@ def telegram_webhook(update: dict):
     return {"ok": True}
 
 
-# --- Optional Daily Schedule (9:00 AM IST; gated by MODAL_DAILY_ENABLED=1) ---
-
-@app.function(image=cpu_image, volumes={"/data": data_vol}, secrets=secrets, schedule=modal.Cron("30 3 * * *"))
-def daily_cloud_reel():
-    if os.environ.get("MODAL_DAILY_ENABLED", "0") != "1":
-        return
-    produce_cloud_reel.spawn()
+@app.function(image=cpu_image, volumes={'/data':data_vol}, retries=0, max_containers=1)
+def sync_reviews(reviews: list, shortlist: list):
+    data_vol.reload()
+    _ensure_dirs()
+    existing = _read_ratings()
+    ids = {row['reelId'] for row in existing}
+    local = DATA_DIR / 'charcha-reviews.json'
+    rows = json.loads(local.read_text()) if local.exists() else []
+    for row in reviews:
+        if row.get('source') != 'human' or row.get('reelId') in ids:
+            continue
+        if not 0 <= row['score'] <= 100 or row['decision'] not in ('approve','reject','revise'):
+            raise ValueError('Invalid human review')
+        ids.add(row['reelId'])
+        rows.append(row)
+        job = _load_job(row['reelId'])
+        if job:
+            job['humanRating'] = row
+            job['status'] = {'approve':'final_approved','reject':'rejected','revise':'needs_revision'}[row['decision']]
+            _save_job(job)
+    local.write_text(json.dumps(rows))
+    if shortlist:
+        QUEUE.write_text(json.dumps(shortlist))
+    data_vol.commit()
+    return {'ratings':_read_ratings(),'jobs':[json.loads(f.read_text()) for f in JOBS_DIR.glob('cloud-*.json')]}
 
 
 @app.local_entrypoint()
 def register_webhook():
-    """Registers the deployed Modal Telegram webhook once so your phone controls everything."""
-    url = telegram_webhook.get_web_url()
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    if not token:
-        env_file = Path(".env")
-        if env_file.exists():
-            for line in env_file.read_text("utf8").splitlines():
-                if line.startswith("TELEGRAM_BOT_TOKEN="):
-                    token = line.split("=", 1)[1].strip().strip('"').strip("'")
-    if not token:
-        raise RuntimeError("Set TELEGRAM_BOT_TOKEN in .env before registering webhook")
-    req = urllib.request.urlopen(f"https://api.telegram.org/bot{token}/setWebhook?url={urllib.parse.quote(url)}")
-    print("Webhook URL:", url)
-    print("Telegram response:", req.read().decode("utf8"))
+    deployed = modal.Function.from_name('winniee-charcha-cloud','telegram_webhook')
+    modal.Function.from_name('winniee-charcha-cloud','connect_bot').remote(deployed.get_web_url())
