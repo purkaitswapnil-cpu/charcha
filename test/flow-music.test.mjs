@@ -20,8 +20,8 @@ import {
 } from '../lib/flow/music-driver.mjs';
 import { produceFacelessReel } from '../lib/flow/standalone.mjs';
 import { toggleLove } from '../lib/flow/shortlist.mjs';
-import { createJob, getJob, updateJob } from '../lib/flow/store.mjs';
-import { recoverStaleJobs } from '../lib/flow/daemon.mjs';
+import { createJob, getJob, updateJob, writeState } from '../lib/flow/store.mjs';
+import { recoverStaleJobs, runDailyAutomation } from '../lib/flow/daemon.mjs';
 import { handleUpdate } from '../lib/flow/telegram.mjs';
 import { FLOW_API, serveMusicAudio } from '../lib/flow/studio-api.mjs';
 
@@ -399,4 +399,135 @@ test('Telegram /music routing and daemon stale rendering job recovery work clean
   assert.equal(count, 1);
   assert.equal(getJob(stuck.id).status, 'paused');
   assert.match(getJob(stuck.id).pausedReason, /Recovered after daemon restart/i);
+});
+
+test('faceless autopilot batches Flow story + reveal clips, runs video QC, and auto-publishes only when QC passes', async (t) => {
+  const root = withTempFlowEnv(t);
+  const bin = ffmpeg();
+  const prodImg = makeFixtureImage(path.join(root, 'prod.png'), '0xd4a017');
+  const styledImg = makeFixtureImage(path.join(root, 'styled.png'), '0x3b6e4c');
+  const catalog = [{
+    id: 'winniee-auto-01',
+    brand: 'winniee',
+    name: 'Sunlit Jasmine Earrings',
+    category: 'Earrings',
+    colours: ['white', 'gold'],
+    text: 'Preserved jasmine in crystal resin',
+    photos: [
+      { kind: 'product', src: prodImg, url: '' },
+      { kind: 'styled', src: styledImg, url: '' },
+    ],
+  }];
+
+  // Empty shortlist with requireShortlist=true pauses cleanly before spending credits
+  await assert.rejects(
+    () => produceFacelessReel({ requireShortlist: true, catalogOverride: catalog }),
+    /Shortlist is empty/i,
+  );
+
+  toggleLove('winniee-auto-01', { loved: true });
+
+  // Create 3 short vertical MP4 fixtures (story beat 1, story beat 2, reveal beat 3)
+  const mkClip = (name, color) => {
+    const out = path.join(root, name);
+    execFileSync(bin, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=360x640:d=5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', out]);
+    return out;
+  };
+  const flowClips = [mkClip('s1.mp4', '0x705030'), mkClip('s2.mp4', '0x406050'), mkClip('rev.mp4', '0xd4a017')];
+  const musicWav = makeToneWav(path.join(root, 'auto-music.wav'), 35, 329.63);
+  const savedMusic = saveTrackToLibrary({ filePath: musicWav, prompt: 'Jasmine acoustic', style: 'sunroom', instrumental: true, durationSec: 35 });
+
+  let flowSessions = 0;
+  let flowSceneCount = 0;
+  let publishCalls = 0;
+  const tgNotices = [];
+  const fakeTg = {
+    configured: true,
+    async sendVideo() {},
+    async sendMessage(text) { tgNotices.push(text); },
+  };
+
+  // Passing QC (>= 90) -> auto-publishes cleanly
+  const posted = await produceFacelessReel({
+    useGeminiScript: false,
+    ttsProvider: 'local_tone',
+    visualProvider: 'flow',
+    useFlowStoryClips: true,
+    useFlowReveal: true,
+    useFlowMusic: true,
+    autoPublish: true,
+    sendToTelegram: true,
+    catalogOverride: catalog,
+    cfg: { autoPost: true, facelessMinQcScore: 90, flowMusicInstrumental: true, flowMusicReuse: true },
+    tg: fakeTg,
+    flowRenderer: async (flowJob) => {
+      flowSessions++;
+      flowSceneCount = flowJob.script.scenes.length;
+      return { clips: flowClips };
+    },
+    musicGenerator: async () => ({ trackPath: savedMusic.filePath, track: savedMusic, cached: true }),
+    videoQcFn: async () => ({ passed: true, score: 94, issues: [], summary: 'Strong hook and crisp reveal.' }),
+    publishFn: async () => {
+      publishCalls++;
+      return { posted: true, id: 'ig-auto-1', permalink: 'https://instagram.com/reel/auto1' };
+    },
+  });
+
+  assert.equal(flowSessions, 1, 'Story beats + reveal must be batched in one Flow browser session');
+  assert.equal(flowSceneCount, 3, '2 story beats + 1 hero reveal');
+  assert.equal(publishCalls, 1);
+  assert.equal(posted.status, 'posted');
+  assert.equal(posted.autoPublished, true);
+  assert.match(tgNotices[0], /Auto-published to Instagram/);
+
+  // Failing AI Video QC (< 90) -> holds reel and refuses to auto-publish
+  let blockedPublishCalls = 0;
+  const held = await produceFacelessReel({
+    useGeminiScript: false,
+    ttsProvider: 'local_tone',
+    visualProvider: 'local',
+    useFlowStoryClips: false,
+    useFlowReveal: false,
+    useFlowMusic: false,
+    autoPublish: true,
+    catalogOverride: catalog,
+    cfg: { autoPost: true, facelessMinQcScore: 90 },
+    videoQcFn: async () => ({ passed: true, score: 82, issues: ['Weak pacing'], summary: 'Below bar.' }),
+    publishFn: async () => { blockedPublishCalls++; return { posted: true }; },
+  });
+  assert.equal(blockedPublishCalls, 0);
+  assert.equal(held.status, 'qc_hold');
+  assert.equal(held.videoQc.passed, false);
+});
+
+test('daily faceless scheduler fires once per day when active and respects pause/resume controls', async (t) => {
+  withTempFlowEnv(t);
+  const calls = [];
+  const cfg = { dailyMode: 'faceless', dailyTime: '09:00', timezone: 'Asia/Kolkata' };
+  const morningIst = new Date('2026-12-20T04:00:00Z'); // 09:30 IST
+
+  // Pause via Studio API -> scheduler skips
+  await FLOW_API['POST flow/schedule']({ paused: true });
+  const skipped = await runDailyAutomation({ cfg, now: morningIst, facelessRunner: async () => { calls.push(1); return { id: 'j1' }; } });
+  assert.equal(skipped.ran, false);
+  assert.equal(skipped.reason, 'paused');
+
+  // Resume -> scheduler fires once and prevents duplicate runs on same date
+  await FLOW_API['POST flow/schedule']({ paused: false });
+  const ran = await runDailyAutomation({ cfg, now: morningIst, facelessRunner: async () => { calls.push(1); return { id: 'j2', status: 'posted' }; } });
+  assert.equal(ran.ran, true);
+  assert.equal(ran.mode, 'faceless');
+  assert.equal(calls.length, 1);
+
+  const dup = await runDailyAutomation({ cfg, now: morningIst, facelessRunner: async () => { calls.push(2); return { id: 'j3' }; } });
+  assert.equal(dup.ran, false);
+  assert.equal(dup.reason, 'not_due');
+  assert.equal(calls.length, 1);
+
+  // Telegram /pause and /resume command routing
+  const events = [];
+  await handleUpdate({ message: { chat: { id: '42' }, text: '/pause' } }, { onPause: () => events.push('pause') }, '42');
+  await handleUpdate({ message: { chat: { id: '42' }, text: '/resume' } }, { onResume: () => events.push('resume') }, '42');
+  assert.deepEqual(events, ['pause', 'resume']);
+  writeState({ dailyPaused: false });
 });

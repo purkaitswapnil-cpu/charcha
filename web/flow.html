@@ -128,6 +128,7 @@
         </select>
         <select id="facelessTts">
           <option value="">Default TTS (.env)</option>
+          <option value="auto">Auto · best installed Hindi TTS</option>
           <option value="piper">Piper offline Hindi (free)</option>
           <option value="edge">Edge Hindi (free)</option>
           <option value="local_tone">Offline preview tone (0 API)</option>
@@ -135,16 +136,18 @@
         <select id="facelessMusicTrack" style="min-width:190px">
           <option value="">Music: Default / auto</option>
         </select>
-        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Use Google Flow Veo reveal (Flow credits)</label>
-        <label style="font-size:13px"><input type="checkbox" id="facelessFlowMusic"> Use Google Flow Music (Flow credits)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowStory"> Google Flow story beats (1–2)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Google Flow Veo reveal (beat 3)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowMusic"> Google Flow Music</label>
         <label style="font-size:13px"><input type="checkbox" id="facelessSendTg"> Send MP4 to Telegram</label>
         <button id="renderFacelessBtn" class="btn">Generate Faceless Reel</button>
       </div>
       <div class="row" style="margin-top:8px;margin-bottom:4px">
         <input id="flowMusicPrompt" type="text" placeholder="Optional Google Flow Music prompt (e.g., Warm Indian acoustic guitar & flute instrumental, 88 BPM)" style="flex:1;min-width:240px">
         <button id="genFlowMusicBtn" class="btn ghost">Generate Flow Music Track</button>
+        <button id="toggleScheduleBtn" class="btn ghost">Pause Daily Schedule</button>
       </div>
-      <div id="facelessNote" role="status" class="meta">Runs locally from your shortlist using your signed-in Chrome/Flow account. Pauses cleanly if Google asks for login or verification. Nothing publishes to Instagram without explicit approval.</div>
+      <div id="facelessNote" role="status" class="meta">Runs locally from your shortlist using your signed-in Chrome/Flow account. Pauses cleanly if Google asks for login or verification.</div>
     </div>
 
     <div id="facelessJobs" class="studies"></div>
@@ -514,7 +517,13 @@ function showFaceless(data) {
   if (prov && $('#providerSummary')) {
     const fm = prov.flowMusic;
     const fmLabel = fm ? `Flow Music: ${fm.ready ? fm.mode : 'setup'} (${fm.libraryCount || 0} tracks)` : 'Flow Music: —';
-    $('#providerSummary').textContent = `TTS: ${prov.tts?.provider || '—'} (${prov.tts?.ready ? 'ready' : 'setup'}) · Visuals: ${prov.visual?.provider || 'local'} · ${fmLabel} · IG Auto-Post: ${prov.instagramAutoPost ? 'enabled' : 'gated/off'}`;
+    const sched = data.schedule ? ` · Daily (${data.schedule.dailyMode}): ${data.schedule.paused ? 'PAUSED' : data.schedule.dailyTime}` : '';
+    $('#providerSummary').textContent = `TTS: ${prov.tts?.provider || '—'} (${prov.tts?.ready ? 'ready' : 'setup'}) · Visuals: ${prov.visual?.provider || 'local'} · ${fmLabel}${sched} · IG Auto-Post: ${prov.instagramAutoPost ? 'enabled' : 'gated/off'}`;
+  }
+  const schedBtn = $('#toggleScheduleBtn');
+  if (schedBtn && data.schedule) {
+    schedBtn.dataset.paused = data.schedule.paused ? '1' : '0';
+    schedBtn.textContent = data.schedule.paused ? 'Resume Daily Schedule' : 'Pause Daily Schedule';
   }
   const musicSel = $('#facelessMusicTrack');
   if (musicSel) {
@@ -639,6 +648,7 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
         productId: $('#facelessPiece').value,
         style: $('#facelessStyle').value,
         ttsProvider: $('#facelessTts').value || undefined,
+        useFlowStoryClips: $('#facelessFlowStory')?.checked || false,
         useFlowReveal: $('#facelessFlowReveal')?.checked || false,
         useFlowMusic: $('#facelessFlowMusic')?.checked || false,
         musicTrackId: $('#facelessMusicTrack')?.value || undefined,
@@ -655,6 +665,16 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
   } finally {
     btn.disabled = false;
   }
+});
+$('#toggleScheduleBtn')?.addEventListener('click', async () => {
+  const btn = $('#toggleScheduleBtn');
+  const currentlyPaused = btn.dataset.paused === '1';
+  btn.disabled = true;
+  try {
+    const res = await api('/api/flow/schedule', { body: { paused: !currentlyPaused } });
+    toast(res.paused ? 'Daily schedule paused' : 'Daily schedule resumed');
+    await loadStudioState();
+  } catch (err) { toast(err.message); } finally { btn.disabled = false; }
 });
 $('#genFlowMusicBtn')?.addEventListener('click', async () => {
   const btn = $('#genFlowMusicBtn');

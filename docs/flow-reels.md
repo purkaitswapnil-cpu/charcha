@@ -93,6 +93,21 @@ Google Flow (`https://flow.google.com/`) and Google Flow Music (`https://www.flo
 
 > Note on Oracle Linux deployment: Chrome cookies encrypted on Windows (DPAPI) cannot be decrypted when copied directly to Ubuntu Linux. For 24/7 headless Linux runs, sign in directly on Linux (e.g., via X11/VNC) rather than copying a Windows `browser-profile/` folder.
 
+## Hands-off daily Faceless Reels Autopilot
+
+To run faceless Winniee reels automatically every day (shortlist → Gemini script+critic → free Hindi TTS → batched Google Flow story/reveal clips → Google Flow Music → FFmpeg 720×1280 render → Technical QC → Gemini Video QC → optional Instagram auto-publish + Telegram report):
+
+1. Set these flags in `.env`:
+   - `FLOW_DAILY_MODE=faceless`
+   - `FLOW_CDP_URL=http://127.0.0.1:9222`
+   - `FLOW_TTS_PROVIDER=auto` (uses Piper if installed, else `edge-tts`)
+   - `FLOW_USE_FLOW_STORY=1` and/or `FLOW_USE_FLOW_REVEAL=1` (Google Flow credits)
+   - `FLOW_MUSIC_ENABLED=1` and `FLOW_MUSIC_REUSE=1` (Google Flow Music credits + zero-credit cache reuse)
+   - `FLOW_FACELESS_VIDEO_QC=1` and `FLOW_FACELESS_MIN_QC=90`
+   - Optional full hands-off Instagram publishing: `FLOW_FACELESS_AUTOPUBLISH=1` + `FLOW_AUTO_POST=1` + `IG_ACCESS_TOKEN`, `PAGES_DIR`, `PAGES_URL`
+2. Double-click **Start Faceless Autopilot.cmd** (starts Chrome CDP on `:9222` + starts the 24/7 bot), or trigger one reel immediately with `npm run flow:faceless`.
+3. Control anytime from Telegram: `/faceless [keyword]`, `/music [prompt]`, `/daily`, `/pause`, `/resume`, `/status`, `/scores`.
+
 ## Customizing characters or Flow UI selectors
 
 - **Character bible & brand rules:** Edit `data/flow/characters.json` (created automatically on first run with Nisha & Sashi in Hindi).
