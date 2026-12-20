@@ -25,7 +25,7 @@ import * as drive from './lib/drive.mjs';
 import * as toBe from './lib/designs.mjs';
 import * as newDesigns from './lib/newdesigns.mjs';
 import * as online from './lib/online.mjs';
-import { FLOW_API, serveCharacterImage, serveHookVideo } from './lib/flow/studio-api.mjs';
+import { FLOW_API, serveCharacterImage, serveHookVideo, serveReelVideo } from './lib/flow/studio-api.mjs';
 import { pictures } from './web/engine/layers.js';
 import { photo } from './web/shared/data.js';
 import { bankLine, clean, colour, compile, convert, files as docFiles, swap, swapParams } from './web/shared/doc.js';
@@ -660,6 +660,7 @@ const server = http.createServer(async (req, res) => {
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
   if (req.method === 'GET' && url.pathname === '/api/flow/character-image') return void serveCharacterImage(url, res);
   if (req.method === 'GET' && url.pathname === '/api/flow/hook-video') return void serveHookVideo(url, res);
+  if (req.method === 'GET' && url.pathname === '/api/flow/reel-video') return void serveReelVideo(url, res);
   if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];
   if (!fn) return void res.writeHead(404).end();

@@ -51,6 +51,18 @@
   pre.preview { white-space: pre-wrap; background: #faf6ed; padding: 14px; border-radius: 10px; border: 1px solid var(--line); font: 13px/1.5 system-ui; }
   #toast { position: fixed; bottom: 18px; right: 18px; background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity 0.2s; z-index: 50; }
   #toast.show { opacity: 1; }
+  .tabs {flex-wrap:wrap}
+  .studies {display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .study {min-width:0;overflow:hidden;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+  .study video {display:block;width:100%;aspect-ratio:9/16;background:#15251f}
+  .study div {padding:12px;overflow-wrap:anywhere}
+  .editorial {font: 38px Georgia,serif;color:var(--accent);margin:10px 0}
+  .eyebrow {font-size:11px;letter-spacing:2px;font-weight:700;color:var(--muted)}
+  #tab-local {max-width:900px;margin:auto}
+  #localForm {display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
+  #localForm select {width:100%}
+  #localForm label {min-width:0;font-size:14px}
+  @media(max-width:700px){header{position:static} main{padding:12px} .studies{grid-template-columns:repeat(3,76%);overflow-x:auto;scroll-snap-type:x mandatory}.study{scroll-snap-align:start} #localForm{grid-template-columns:1fr}.editorial{font-size:30px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.card-actions,.pill-group{flex-wrap:wrap}.tab{padding:9px}.row>*{max-width:100%}}
 </style>
 </head>
 <body>
@@ -61,6 +73,8 @@
   </div>
   <div class="tabs">
     <button class="tab active" data-tab="renders">❤️ 2.4k Renders (<span id="loveCount">0</span>)</button>
+    <button class="tab" data-tab="faceless">✨ Faceless Ads &amp; Quality</button>
+    <button class="tab" data-tab="local">Product films</button>
     <button class="tab" data-tab="create">🎬 Create Reel</button>
     <button class="tab" data-tab="hooks">🪝 Viral Hooks &amp; Locker</button>
     <button class="tab" data-tab="characters">👥 Characters &amp; Serial</button>
@@ -87,6 +101,62 @@
     </div>
   </section>
 
+  <section id="tab-faceless" class="panel">
+    <div class="eyebrow">WINNIEE &nbsp; / &nbsp; FACELESS PRODUCT ADS &nbsp; · &nbsp; ZERO REPLIT RUNTIME</div>
+    <h2 class="editorial">Faceless Ads &amp; Quality Review</h2>
+    <div class="box" id="qualityBox">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center">
+        <div>
+          <strong>10-Reel First-Rating Tracker</strong>
+          <div class="meta" id="qualityStats">Loading ratings ledger…</div>
+        </div>
+        <span class="meta" id="providerSummary">Checking local providers…</span>
+      </div>
+      <div id="pauseBanner" style="display:none;margin-top:10px;padding:10px 12px;border-radius:10px;background:#fff1d6;border:1px solid #e2b857;font-size:13px"></div>
+    </div>
+
+    <div class="box">
+      <div class="row">
+        <select id="facelessPiece" style="flex:1;min-width:210px"><option value="">Auto-pick from ❤️ Shortlist</option></select>
+        <select id="facelessStyle">
+          <option value="auto">Auto · generate from product colours</option>
+          <option value="haldi">Override: Haldi gold</option>
+          <option value="sunroom">Override: Sunroom green</option>
+          <option value="bloom">Override: Bloom floral</option>
+          <option value="tide">Override: Tide blue</option>
+          <option value="nocturne">Override: Nocturne</option>
+        </select>
+        <select id="facelessTts">
+          <option value="">Default TTS (.env)</option>
+          <option value="piper">Piper offline Hindi (free)</option>
+          <option value="edge">Edge Hindi (free)</option>
+          <option value="local_tone">Offline preview tone (0 API)</option>
+        </select>
+        <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Use Google Flow Veo reveal (10 credits)</label>
+        <label style="font-size:13px"><input type="checkbox" id="facelessSendTg"> Send MP4 to Telegram</label>
+        <button id="renderFacelessBtn" class="btn">Generate Faceless Reel</button>
+      </div>
+      <div id="facelessNote" role="status" class="meta">Runs locally from your shortlist. Pauses and notifies you if a Google service cannot run unattended. Nothing publishes to Instagram without explicit approval.</div>
+    </div>
+
+    <div id="facelessJobs" class="studies"></div>
+  </section>
+
+  <section id="tab-local" class="panel">
+    <div class="eyebrow">WINNIEE &nbsp; / &nbsp; LOCAL STUDIO &nbsp; · &nbsp; 0 FLOW CREDITS</div>
+    <h2 class="editorial">Product films</h2>
+    <p>Animate catalogue stills with original music. Choose a piece from Renders or let Studio rotate your shortlist.</p>
+    <div class="box" id="localForm">
+      <label>Design<select id="localPiece"><option value="">Rotate shortlist</option></select></label>
+      <label>Background &amp; movement<select id="localStyle"><option value="auto">Match palette &amp; rotate</option><option value="sunroom">Sunroom · green arch</option><option value="nocturne">Nocturne · wine oval</option><option value="tide">Tide · blue triptych</option></select></label>
+      <label>Opener<select id="localHook"><option value="">No opener</option></select></label>
+      <label><input type="checkbox" id="localReview"> Gemini review &amp; Telegram approval (uses API quota)</label>
+      <button id="renderLocal" class="btn">Render 8-second film</button>
+      <span id="localNote" role="status" class="meta">Preview only by default. Nothing posts automatically.</span>
+    </div>
+    <div id="films" class="studies"></div>
+    <div class="box" style="margin-top:18px"><strong>Google Flow · paid scene limits</strong><p id="creditLine"></p><small>Charcha attempts, not your Google balance. Unknown price, balance or output count blocks generation. Only approved finals may publish.</small></div>
+  </section>
   <section id="tab-create" class="panel">
     <div class="box">
       <div class="row">
@@ -228,6 +298,7 @@ document.querySelectorAll('.tab').forEach((btn) => btn.addEventListener('click',
   $(`#tab-${btn.dataset.tab}`).classList.add('active');
   if (btn.dataset.tab === 'characters' || btn.dataset.tab === 'create' || btn.dataset.tab === 'hooks') loadStudioState();
   if (btn.dataset.tab === 'hooks') loadRefHooks();
+  if (btn.dataset.tab === 'local') loadStudioState();
 }));
 
 async function loadCatalogPage() {
@@ -305,6 +376,15 @@ async function loadCatalogPage() {
       document.querySelector('.tab[data-tab="create"]').click();
       toast(`Selected "${item.name}" for promo reel`);
     });
+    const local = document.createElement('button');
+    local.className='btn'; local.textContent='Animate · 0 credits';
+    local.onclick=()=>{
+      const sel=$('#localPiece');
+      sel.replaceChildren(new Option('Rotate shortlist',''),new Option(item.name,item.id));
+      sel.value=item.id;
+      $('.tab[data-tab="local"]').click(); window.scrollTo(0,0);
+    };
+    card.querySelector('.card-body').append(local);
     grid.appendChild(card);
   }
 }
@@ -374,9 +454,189 @@ $('#createBtn').addEventListener('click', async () => {
   }
 });
 
+$('#renderLocal').onclick=async()=>{
+  const btn=$('#renderLocal');btn.disabled=true;
+  $('#localNote').textContent='Rendering locally…';
+  try {
+    const result=await api('/api/flow/product',{body:{productId:$('#localPiece').value,style:$('#localStyle').value,hookClipId:$('#localHook').value,review:$('#localReview').checked}});
+    $('#localNote').textContent='Saved · '+result.status.replaceAll('_',' ');
+    await loadStudioState();
+  } catch(e){$('#localNote').textContent=e.message} finally {btn.disabled=false}
+};
+function showFilms(data) {
+  const b=data.budget;
+  $('#creditLine').textContent=`Today ${b.today}/${b.daily} · Month ${b.month}/${b.monthly} · Reserve ${b.reserve} · Max ${b.perScene}/scene`;
+  const sel=$('#localHook'), prev=sel.value;
+  sel.replaceChildren(new Option('No opener',''),...data.hooks.map(h=>new Option(h.name,h.id)));
+  if(data.hooks.some(h=>h.id===prev))sel.value=prev;
+  const films=$('#films');films.replaceChildren();
+  for(const job of data.jobs.filter(j=>j.kind==='local' && j.reelPath)){
+    const card=document.createElement('article');card.className='study';
+    const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='none';
+    vid.src=`/out/flow/${job.id}/reel.mp4`;vid.poster=`/out/flow/${job.id}/cover.jpg`;
+    const label=document.createElement('div');label.textContent=`${job.script.title} · ${job.style} · ${job.status.replaceAll('_',' ')}`;
+    const save=document.createElement('a');save.href=vid.src;save.download=job.id+'.mp4';save.textContent='Download MP4';
+    label.append(document.createElement('br'),save);card.append(vid,label);films.append(card);
+  }
+  if(data.demo){$('#localReview').disabled=true;$('#localReview').checked=false;$('#localNote').textContent='Sandbox preview · local renders only. No publishing.'}
+  showFaceless(data);
+}
+function showFaceless(data) {
+  const r = data.ratings || { distinctCount: 0, windowSize: 10, baselineMean: 72, targetMean: 90, maxBelow90: 2, below90: 0, mean: null, status: 'collecting' };
+  const stats = $('#qualityStats');
+  if (stats) {
+    stats.textContent = r.distinctCount
+      ? `${r.distinctCount}/${r.windowSize} distinct reels · Mean ${r.mean}/100 (baseline ${r.baselineMean}, target ${r.targetMean}+) · Below 90: ${r.below90}/${r.maxBelow90} · Status: ${r.status}`
+      : `0/${r.windowSize} distinct reels · Baseline ${r.baselineMean}/100 · Target ${r.targetMean}+ (max ${r.maxBelow90} below 90) · AI scores never overwrite your ratings.`;
+  }
+  const banner = $('#pauseBanner');
+  if (banner) {
+    const pausedJob = (data.jobs || []).find((j) => j.kind === 'faceless' && j.status === 'paused');
+    if (r.pauseForDecision) {
+      banner.style.display = 'block';
+      banner.textContent = 'Calibration reached 10 distinct first reviews — pause and decide whether to ship or run another batch.';
+    } else if (pausedJob) {
+      banner.style.display = 'block';
+      banner.textContent = `Paused (${pausedJob.pausedProvider || 'provider'}) on ${pausedJob.id}: ${pausedJob.pausedReason || pausedJob.error}`;
+    } else {
+      banner.style.display = 'none';
+    }
+  }
+  const prov = data.providers;
+  if (prov && $('#providerSummary')) {
+    $('#providerSummary').textContent = `TTS: ${prov.tts?.provider || '—'} (${prov.tts?.ready ? 'ready' : 'setup'}) · Visuals: ${prov.visual?.provider || 'local'} · IG Auto-Post: ${prov.instagramAutoPost ? 'enabled' : 'gated/off'}`;
+  }
+  const pieceSel = $('#facelessPiece');
+  if (pieceSel && $('#localPiece')) {
+    const prev = pieceSel.value;
+    pieceSel.replaceChildren(new Option('Auto-pick from ❤️ Shortlist', ''), ...[...$('#localPiece').options].slice(1).map((o) => new Option(o.textContent, o.value)));
+    if ([...pieceSel.options].some((o) => o.value === prev)) pieceSel.value = prev;
+  }
+  const grid = $('#facelessJobs');
+  if (!grid) return;
+  grid.replaceChildren();
+  const facelessList = (data.jobs || []).filter((j) => j.kind === 'faceless');
+  if (!facelessList.length) {
+    const empty = document.createElement('p');
+    empty.className = 'meta';
+    empty.textContent = 'No faceless shortlist reels rendered yet. Generate one above to review, download MP4, and record your first 0–100 rating.';
+    grid.append(empty);
+    return;
+  }
+  for (const job of facelessList) {
+    const card = document.createElement('article');
+    card.className = 'study';
+    if (job.reelPath) {
+      const vid = document.createElement('video');
+      vid.controls = true; vid.playsInline = true; vid.preload = 'metadata';
+      vid.src = `/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;
+      vid.poster = `/out/flow/${job.id}/cover.jpg`;
+      card.append(vid);
+    }
+    const body = document.createElement('div');
+    const title = document.createElement('strong');
+    title.textContent = `${job.script?.title || job.id}`;
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.style.margin = '4px 0 8px';
+    const qcText = job.technicalQc ? `${job.technicalQc.duration}s · ${job.technicalQc.passed ? 'QC pass' : 'QC hold'}` : job.status;
+    const rateText = job.humanRating ? ` · Rated ${job.humanRating.score}/100 (${job.humanRating.decision})` : '';
+    meta.textContent = `${job.status.replaceAll('_', ' ')} · ${qcText}${rateText}`;
+    body.append(title, meta);
+
+    if (job.status === 'paused' && job.pausedReason) {
+      const warn = document.createElement('div');
+      warn.className = 'meta';
+      warn.style.color = '#a50927';
+      warn.textContent = `Paused: ${job.pausedReason}`;
+      body.append(warn);
+    }
+
+    if (job.reelPath) {
+      const dl = document.createElement('a');
+      dl.href = `/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
+      dl.className = 'btn ghost';
+      dl.style.cssText = 'display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin:0 6px 8px 0';
+      dl.textContent = 'Download MP4';
+      body.append(dl);
+
+      const pubBtn = document.createElement('button');
+      pubBtn.className = 'btn';
+      pubBtn.style.cssText = 'font-size:12px;padding:6px 10px;margin-bottom:8px';
+      const approved = job.humanRating?.decision === 'approve' || job.status === 'final_approved';
+      pubBtn.disabled = !approved || job.status === 'posted';
+      pubBtn.textContent = job.status === 'posted' ? 'Published to IG' : 'Publish to IG';
+      pubBtn.onclick = async () => {
+        if (!confirm(`Publish "${job.script?.title || job.id}" to Instagram now?`)) return;
+        pubBtn.disabled = true;
+        try {
+          const res = await api('/api/flow/publish', { body: { jobId: job.id, confirmPublish: true } });
+          toast(res.job?.status === 'posted' ? 'Published to Instagram!' : (res.outcome?.result?.reason || 'Saved locally (IG not posted).'));
+          await loadStudioState();
+        } catch (err) { toast(err.message); pubBtn.disabled = false; }
+      };
+      body.append(pubBtn);
+
+      const form = document.createElement('div');
+      form.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)';
+      const scoreIn = document.createElement('input');
+      scoreIn.type = 'number'; scoreIn.min = 0; scoreIn.max = 100; scoreIn.placeholder = '0-100';
+      scoreIn.style.cssText = 'width:76px;padding:5px 8px;border:1px solid var(--line);border-radius:8px';
+      if (job.humanRating?.score != null) scoreIn.value = job.humanRating.score;
+      const decSel = document.createElement('select');
+      decSel.style.cssText = 'padding:5px 6px;font-size:12px';
+      decSel.append(new Option('Approve', 'approve'), new Option('Revise', 'revise'), new Option('Reject', 'reject'));
+      if (job.humanRating?.decision) decSel.value = job.humanRating.decision;
+      const noteIn = document.createElement('input');
+      noteIn.type = 'text'; noteIn.placeholder = 'Feedback note';
+      noteIn.style.cssText = 'flex:1;min-width:120px;padding:5px 8px;font-size:12px';
+      const saveBtn = document.createElement('button');
+      saveBtn.className = 'btn ghost'; saveBtn.style.cssText = 'font-size:12px;padding:5px 10px';
+      saveBtn.textContent = 'Save rating';
+      saveBtn.onclick = async () => {
+        if (scoreIn.value === '') return toast('Enter a 0–100 score first');
+        saveBtn.disabled = true;
+        try {
+          await api('/api/flow/rate', { body: { jobId: job.id, score: Number(scoreIn.value), decision: decSel.value, note: noteIn.value } });
+          toast(`Saved ${scoreIn.value}/100 (${decSel.value})`);
+          await loadStudioState();
+        } catch (err) { toast(err.message); } finally { saveBtn.disabled = false; }
+      };
+      form.append(scoreIn, decSel, noteIn, saveBtn);
+      body.append(form);
+    }
+    card.append(body);
+    grid.append(card);
+  }
+}
+$('#renderFacelessBtn')?.addEventListener('click', async () => {
+  const btn = $('#renderFacelessBtn');
+  btn.disabled = true;
+  $('#facelessNote').textContent = 'Rendering faceless shortlist reel locally…';
+  try {
+    const res = await api('/api/flow/faceless', {
+      body: {
+        productId: $('#facelessPiece').value,
+        style: $('#facelessStyle').value,
+        ttsProvider: $('#facelessTts').value || undefined,
+        useFlowReveal: $('#facelessFlowReveal')?.checked || false,
+        sendToTelegram: $('#facelessSendTg').checked,
+      },
+    });
+    $('#facelessNote').textContent = res.job.status === 'paused'
+      ? `Paused: ${res.job.pausedReason}`
+      : `Ready for review · ${res.job.id} (${res.job.technicalQc?.duration || '—'}s)`;
+    await loadStudioState();
+  } catch (err) {
+    $('#facelessNote').textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
 async function loadStudioState() {
   const data = await api('/api/flow/state');
   $('#loveCount').textContent = data.shortlistCount;
+  showFilms(data);
   const charGrid = $('#charGrid');
   charGrid.innerHTML = '';
   for (const c of data.characters) {
@@ -522,6 +782,7 @@ $('#refHookSearch')?.addEventListener('input', () => { clearTimeout(refTimer); r
 
 loadCatalogPage();
 loadStudioState();
+if(location.hash==='#local' || new URLSearchParams(location.search).has('films')) $('.tab[data-tab="local"]').click();
 </script>
 </body>
 </html>

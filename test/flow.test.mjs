@@ -351,7 +351,7 @@ test('script critic auto-revises weak drafts once and surfaces scores in Telegra
   assert.match(msg, /auto-refined/);
 });
 
-test('post-render visual QC extracts keyframes with ffmpeg and sends reference + frames to Gemini vision', async (t) => {
+test('post-render visual QC sends the reference and a complete review video to Gemini vision', async (t) => {
   const bin = ffmpeg();
   if (!bin) {
     t.skip('ffmpeg not installed');
@@ -374,7 +374,7 @@ test('post-render visual QC extracts keyframes with ffmpeg and sends reference +
     res.end(JSON.stringify({
       candidates: [{
         content: {
-          parts: [{ text: JSON.stringify({ passed: false, score: 5, issues: ['Jewellery looks distorted in frame 2'], summary: 'Hold for manual check.' }) }],
+          parts: [{ text: JSON.stringify({ passed: false, points: [10,8,5,8,5,5,5,4], issues: ['Jewellery looks distorted in frame 2'], summary: 'Hold for manual check.' }) }],
         },
       }],
     }));
@@ -385,10 +385,9 @@ test('post-render visual QC extracts keyframes with ffmpeg and sends reference +
     { id: 'flow-qc', reelPath, outDir: dir, productImagePath: prodPath, script: { title: 'Test', jewellery: { name: 'Rose Studs' } } },
     { cfg: { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url } },
   );
-  // 1 product reference + 3 extracted keyframes = 4 inline images
-  assert.equal(receivedImages, 4);
+  assert.equal(receivedImages, 2);
   assert.equal(qc.passed, false);
-  assert.equal(qc.score, 5);
+  assert.equal(qc.score, 50);
   assert.match(qc.issues[0], /distorted/i);
 });
 
