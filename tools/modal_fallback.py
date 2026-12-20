@@ -95,6 +95,79 @@ class FluxBackdrop:
         }
 
 
+video_image = (
+    modal.Image.debian_slim(python_version="3.11")
+    .apt_install("ffmpeg")
+    .pip_install(
+        "torch",
+        "diffusers>=0.32.2",
+        "transformers>=4.48.0",
+        "accelerate>=1.2.0",
+        "sentencepiece",
+        "protobuf",
+        "pillow",
+        "imageio[ffmpeg]",
+        "fastapi[standard]",
+    )
+    .env({"HF_HOME": "/cache"})
+)
+
+
+@app.cls(
+    gpu="A10G",
+    image=video_image,
+    volumes={"/cache": cache_vol},
+    scaledown_window=60,
+    timeout=240,
+)
+class LtxVideoAnimator:
+    @modal.enter()
+    def load(self):
+        import torch
+        from diffusers import LTXImageToVideoPipeline
+
+        self.pipe = LTXImageToVideoPipeline.from_pretrained(
+            "Lightricks/LTX-Video",
+            torch_dtype=torch.bfloat16,
+        ).to("cuda")
+
+    @modal.fastapi_endpoint(method="POST", label="video-endpoint")
+    def animate(self, payload: dict, authorization: str | None = None):
+        _check_auth(authorization)
+        import tempfile
+        import torch
+        from PIL import Image
+        from diffusers.utils import export_to_video
+
+        b64 = str(payload.get("image_base64") or "").strip()
+        prompt = str(payload.get("prompt") or "Gentle cinematic camera motion").strip()
+        if not b64:
+            return {"error": "image_base64 is required"}
+        raw = base64.b64decode(b64)
+        init_img = Image.open(io.BytesIO(raw)).convert("RGB").resize((512, 768))
+        num_frames = max(33, min(97, int(payload.get("num_frames") or 81)))
+        frames = self.pipe(
+            image=init_img,
+            prompt=prompt,
+            negative_prompt="worst quality, blurry, jittery, distorted jewellery, text, faces, watermark",
+            width=512,
+            height=768,
+            num_frames=num_frames,
+            num_inference_steps=30,
+            generator=torch.Generator("cuda"),
+        ).frames[0]
+        with tempfile.NamedTemporaryFile(suffix=".mp4", delete=False) as tf:
+            out_mp4 = tf.name
+        try:
+            export_to_video(frames, out_mp4, fps=24)
+            with open(out_mp4, "rb") as f:
+                vid_b64 = base64.b64encode(f.read()).decode("ascii")
+        finally:
+            if os.path.exists(out_mp4):
+                os.unlink(out_mp4)
+        return {"mime_type": "video/mp4", "video_base64": vid_b64}
+
+
 @app.cls(
     gpu="L4",
     image=llm_image,

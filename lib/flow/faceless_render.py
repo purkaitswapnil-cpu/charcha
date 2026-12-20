@@ -90,38 +90,42 @@ def cover_crop(im, zoom=1.0, cx=0.5, cy=0.5):
 
 def make_music_bed(path, duration, style_key):
     sr = 44100
+    # Warm sustained lo-fi pad + soft plucked harmonic intervals (much gentler than raw sine beeps).
     chords = {
-        'sunroom': [62, 69, 74, 78, 81, 78, 74, 69],
-        'nocturne': [57, 64, 69, 72, 76, 72, 69, 64],
-        'tide': [60, 67, 74, 76, 79, 76, 74, 67],
-        'haldi': [62, 66, 69, 74, 78, 74, 69, 66],
-        'bloom': [60, 64, 67, 72, 76, 72, 67, 64],
+        'sunroom': [(62, 69, 74), (60, 67, 72), (57, 64, 69), (59, 66, 71)],
+        'nocturne': [(57, 64, 69), (53, 60, 65), (55, 62, 67), (52, 59, 64)],
+        'tide': [(60, 67, 74), (57, 64, 71), (53, 60, 67), (55, 62, 69)],
+        'haldi': [(62, 66, 69), (64, 69, 73), (59, 66, 71), (62, 66, 74)],
+        'bloom': [(60, 64, 67), (57, 60, 64), (53, 57, 60), (55, 59, 62)],
     }
-    notes = chords.get(style_key, chords['sunroom'])
+    prog = chords.get(style_key, chords['sunroom'])
     total = int(sr * (duration + 1))
     buf = [0.0] * total
-    step = int(sr * 0.75)
-    n_steps = max(1, total // step)
-    for b in range(n_steps):
-        midi = notes[b % len(notes)]
-        start = b * step
-        for key, gain in [(midi, 0.14), (midi - 12, 0.08 if b % 2 == 0 else 0.0)]:
-            if not gain:
-                continue
-            freq = math.tau * 440.0 * (2 ** ((key - 69) / 12))
-            span = min(int(sr * 1.8), total - start)
+    bar = int(sr * 3.0)
+    n_bars = max(1, total // bar + 1)
+    for b in range(n_bars):
+        triad = prog[b % len(prog)]
+        start = b * bar
+        span = min(int(sr * 3.4), total - start)
+        for idx, midi in enumerate(triad):
+            freq = math.tau * 440.0 * (2 ** ((midi - 69) / 12))
+            gain = 0.055 if idx == 0 else 0.038
             for j in range(span):
                 t = j / sr
-                env = min(1.0, t * 40.0) * math.exp(-1.9 * t)
-                buf[start + j] += gain * env * (math.sin(freq * t) + 0.18 * math.sin(freq * 2.002 * t))
+                env = min(1.0, t / 0.45) * math.exp(-0.55 * t)
+                buf[start + j] += gain * env * (
+                    0.75 * math.sin(freq * t)
+                    + 0.20 * math.sin(freq * 0.5 * t)
+                    + 0.05 * math.sin(freq * 2.0 * t)
+                )
     with wave.open(str(path), 'wb') as out:
         out.setparams((2, 2, sr, 0, 'NONE', ''))
         samples = array.array(
             'h',
             (
-                max(-32000, min(32000, int(26000 * min(1.0, (total - i) / 22050.0) * v)))
+                max(-32000, min(32000, int(24000 * min(1.0, (total - i) / 22050.0) * v)))
                 for i, s in enumerate(buf)
-                for v in (s, 0.9 * s + 0.14 * buf[max(0, i - 6615)])
+                for v in (s, 0.88 * s + 0.16 * buf[max(0, i - 8820)])
             ),
         )
         out.writeframes(samples.tobytes())
@@ -156,7 +160,7 @@ for b_path in cfg.get('backgroundImages', []):
         backdrops.append(None)
 
 mask = Image.new('L', (1, H))
-mask.putdata([round(228 * ease((y - 740) / 340) + 60 * ease((190 - y) / 190)) for y in range(H)])
+mask.putdata([round(185 * ease((y - 930) / 260) + 36 * ease((130 - y) / 130)) for y in range(H)])
 mask = mask.resize((W, H))
 
 def editorial_backdrop(idx, t):
@@ -191,6 +195,23 @@ with tempfile.TemporaryDirectory() as tmp_str:
         [ffmpeg, '-v', 'error', '-y'] + inputs + ['-filter_complex', ';'.join(filters), '-t', f'{duration:.2f}', '-ac', '2', '-ar', '44100', str(mix_wav)],
         check=True,
     )
+
+    beat_video_frames = []
+    for b_idx, v_path in enumerate(cfg.get('beatVideos', [])):
+        if v_path and Path(v_path).exists():
+            sub = tmp / f'bv_{b_idx}'
+            sub.mkdir(exist_ok=True)
+            sp.run(
+                [
+                    ffmpeg, '-v', 'error', '-y', '-i', str(v_path),
+                    '-vf', f'fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}',
+                    '-q:v', '2', str(sub / 'f%04d.jpg'),
+                ],
+                check=True,
+            )
+            beat_video_frames.append(sorted(sub.glob('f*.jpg')))
+        else:
+            beat_video_frames.append([])
 
     flow_frames = []
     flow_clip = cfg.get('flowRevealClip')
@@ -237,37 +258,47 @@ with tempfile.TemporaryDirectory() as tmp_str:
         beat_start = starts[beat_idx]
         beat_end = starts[beat_idx + 1] if beat_idx + 1 < len(starts) else end_card_start
         dt = max(0.0, t - beat_start)
-        prog = ease(dt / max(0.5, beat_end - beat_start))
+        beat_len = max(0.5, beat_end - beat_start)
+        prog = ease(dt / beat_len)
         kind = beat.get('visualKind', 'background')
 
         if t >= end_card_start:
-            im = cover_crop(styled_im, 1.06 + 0.06 * ease((t - end_card_start) / 2.35), 0.5, 0.5)
-            im = ImageEnhance.Brightness(im).enhance(0.92)
+            im = cover_crop(styled_im, 1.06 + 0.14 * ease((t - end_card_start) / 2.35), 0.5, 0.48)
+            im = ImageEnhance.Brightness(im).enhance(0.94)
             im.paste(shade, (0, 0, W, H), mask)
             d = ImageDraw.Draw(im)
-            draw_text(d, 916, 'W I N N I E E', 26, theme, 580)
-            draw_text(d, 994, cfg.get('title', 'Winniee'), 72, cream, 0, limit=590)
-            draw_text(d, 1094, cfg.get('tagline', 'Preserved real botanicals in resin.'), 28, cream, 460, limit=580)
+            draw_text(d, 1020, 'W I N N I E E', 22, theme, 580)
+            draw_text(d, 1084, cfg.get('title', 'Winniee'), 54, cream, 0, limit=600)
+            draw_text(d, 1146, cfg.get('tagline', 'Preserved real botanicals in resin.'), 24, cream, 460, limit=590)
         else:
+            b_frames = beat_video_frames[beat_idx] if beat_idx < len(beat_video_frames) else []
             if kind == 'flow_reveal' and flow_frames:
                 fi = min(len(flow_frames) - 1, int(dt * FPS))
                 im = Image.open(flow_frames[fi]).convert('RGB')
+            elif b_frames:
+                fi = int(dt * FPS) % len(b_frames)
+                im = Image.open(b_frames[fi]).convert('RGB')
             elif kind == 'product':
-                im = cover_crop(product_im, 1.08 + 0.16 * prog, 0.5, 0.52 - 0.04 * prog)
+                # Two-shot dynamic cut: wide push-in first half, macro botanical close-up second half.
+                if prog < 0.5:
+                    im = cover_crop(product_im, 1.05 + 0.25 * (prog * 2), 0.5, 0.52 - 0.04 * prog)
+                else:
+                    p2 = (prog - 0.5) * 2
+                    im = cover_crop(product_im, 1.45 + 0.22 * p2, 0.46 + 0.08 * p2, 0.48)
             elif kind == 'styled':
-                im = cover_crop(styled_im, 1.04 + 0.12 * prog, 0.48 + 0.04 * prog, 0.5)
+                im = cover_crop(styled_im, 1.04 + 0.24 * prog, 0.46 + 0.08 * prog, 0.52 - 0.04 * prog)
             else:
                 bg_im = backdrops[beat_idx] if beat_idx < len(backdrops) else None
                 if bg_im is not None:
-                    im = cover_crop(bg_im, 1.04 + 0.10 * prog, 0.5, 0.5)
+                    im = cover_crop(bg_im, 1.05 + 0.22 * prog, 0.47 + 0.06 * prog, 0.52 - 0.04 * prog)
                 else:
-                    im = editorial_backdrop(beat_idx, t)
+                    im = cover_crop(styled_im if beat_idx % 2 else product_im, 1.15 + 0.25 * prog, 0.5, 0.5)
 
             im.paste(shade, (0, 0, W, H), mask)
             d = ImageDraw.Draw(im)
-            draw_text(d, 916, beat.get('captionTop', ''), 40, cream, 510)
-            draw_text(d, 991 + 12 * (1 - ease(dt / 0.28)), beat.get('captionBottom', ''), 74, theme, 0, limit=596)
-            draw_text(d, 1102, 'W I N N I E E', 22, cream, 580)
+            draw_text(d, 1026, beat.get('captionTop', ''), 32, cream, 520, limit=610)
+            draw_text(d, 1086 + 8 * (1 - ease(dt / 0.24)), beat.get('captionBottom', ''), 48, theme, 0, limit=610)
+            draw_text(d, 1152, 'W I N N I E E', 18, cream, 560)
 
         if not cover_saved and fr >= int(total_frames * 0.78):
             im.save(cover_path, quality=92)
