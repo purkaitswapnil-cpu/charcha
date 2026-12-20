@@ -11,7 +11,7 @@ import { ffmpeg } from '../lib/paths.mjs';
 import { checkCdpHealth, detectAuthOrGate, detectErrorBanner, withBrowserLock } from '../lib/flow/browser.mjs';
 import { BROWSER_LOCK_FILE, loadMusicSelectors } from '../lib/flow/config.mjs';
 import { budget, reserveMusicTrack, reserveScene } from '../lib/flow/credits.mjs';
-import { stitchClips } from '../lib/flow/driver.mjs';
+import { isLikelyShowcaseVideo, stitchClips } from '../lib/flow/driver.mjs';
 import {
   buildFlowMusicPrompt,
   generateFlowMusicTrack,
@@ -257,12 +257,16 @@ test('Google Flow Music driver captures audio, caches in library, and reuses tra
     return { mode: 'cdp', page, async close() {} };
   };
 
+  assert.equal(isLikelyShowcaseVideo('https://www.gstatic.com/aitestkitchen/flow/demo.mp4'), true);
+  assert.equal(isLikelyShowcaseVideo('https://storage.googleapis.com/flow-user-gen/clip-123.mp4'), false);
+
   const first = await generateFlowMusicTrack({
     prompt: 'Warm Indian acoustic Haldi morning',
     style: 'haldi',
     instrumental: true,
     outDir: path.join(root, 'out-music'),
     reuseLibrary: false,
+    minWaitMs: 0,
     sessionFactory: fakeSessionFactory,
     cfg: { flowMusicUrl: 'https://www.flowmusic.app/', flowMusicTimeoutMs: 10000, flowCreditGate: 'local_cap' },
   });
