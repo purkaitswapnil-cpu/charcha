@@ -1,0 +1,25 @@
+[Unit]
+Description=Winniee Charcha gallery
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/opt/charcha-oracle
+UMask=0077
+Environment=PATH=/opt/charcha-oracle/node/bin:/opt/charcha-oracle/python/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PYTHONPATH=/opt/charcha-oracle/python
+Environment=PLAYWRIGHT_BROWSERS_PATH=/var/lib/charcha-oracle/browsers
+Environment=CHARCHA_DATA=/var/lib/charcha-oracle/data CHARCHA_OUT=/var/lib/charcha-oracle/out
+Environment=PORT=4848 GALLERY_PORT=4850 FLOW_CDP_URL=http://127.0.0.1:9222 FLOW_HEADLESS=0
+Environment=FLOW_AUTO_POST=0 FLOW_FACELESS_AUTOPUBLISH=0 FLOW_TAKE_OVER_TELEGRAM=0 FLOW_CREDIT_GATE=strict CHARCHA_ORACLE=1
+ReadOnlyPaths=/var/lib/charcha-oracle
+InaccessiblePaths=-/var/lib/charcha-oracle/google-profile -/var/lib/charcha-oracle/.Xauthority
+NoNewPrivileges=true
+PrivateTmp=true
+ExecStart=/opt/charcha-oracle/node/bin/node gallery/server.mjs
+Restart=always
+RestartSec=15
+
+[Install]
+WantedBy=multi-user.target

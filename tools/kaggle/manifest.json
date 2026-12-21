@@ -1,0 +1,8 @@
+{
+  "brief": "Use ordinary, idiomatic Hindi with natural gender and number agreement. Build a fresh conversation around the visible detail. Gold-tone means colour only: no inferred plating, purity, species or material claims.",
+  "catalogue": [
+    {"id":"TAR-N01", "facts":"Phulwari Botanical Pendant: one clear oval resin pendant (looks nearly round from this angle), gold-tone rim and fine chain. Blue flowers with yellow centres, small white clusters and green foliage; beige fabric backdrop. Do not claim a metal composition.", "photos":["first.jpg"], "expected_sha256":["5890517e2ac73209abc8ee7aec4467f19181623834a63a8583ba19d2929f22d8"]},
+    {"id":"TAR-E01", "facts":"Gulmohar Botanical Drops: a pair of clear teardrop resin earrings with gold-tone frames and fine ear wires. Pressed scarlet gulmohar flowers and green detail, off-white backdrop. Not hibiscus or printed illustrations. No verified plating.", "photos":["second.jpg"], "expected_sha256":["6ebc1389ef744c80e11548cba4973ab6962efdb437f9ecce7379cc964591fc85"]}
+  ],
+  "clips": {"twist":null,"humour":null,"memory":null,"metaphor":null,"discovery":null,"haldi":null}
+}

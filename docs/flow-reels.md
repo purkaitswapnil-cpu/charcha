@@ -19,7 +19,7 @@ Run `npm run flow:studio`, choose **Faceless Ads & Quality** (for standalone Win
 
 - **Shortlist to MP4:** `POST /api/flow/faceless` or Telegram `/faceless [keyword]` picks from your ❤️ Shortlist, runs the standalone faceless ad script + critic (no Nisha/Sashi characters or manufacturing polls), synthesizes Hindi voiceover locally, composites original catalogue jewellery renders, and renders a 720×1280 H.264/AAC MP4 with deterministic technical QC (`ffprobe`, `blackdetect`, `volumedetect`).
 - **Free Hindi voices:** Set `FLOW_TTS_PROVIDER=piper` with `FLOW_PIPER_MODEL=/path/to/hi_IN-priyamvada-medium.onnx` (100% offline, MIT-licensed) or `FLOW_TTS_PROVIDER=edge` (`hi-IN-SwaraNeural`). Paid Gemini TTS / Nano Banana image API calls stay paused unless you explicitly set `FLOW_ALLOW_PAID_API=1`.
-- **Pause-and-notify & optional Modal fallback:** If Google Flow, Gemini, Nano Banana, or TTS cannot run unattended, Charcha marks the job `paused`, records the exact reason, and notifies Telegram without switching to a paid fallback. If you want an optional open-weights fallback using Modal's monthly credits, deploy `tools/modal_fallback.py` (`python -m pip install modal && python -m modal setup && python -m modal deploy tools/modal_fallback.py`) and add `MODAL_IMAGE_URL` and `MODAL_LLM_URL` to `.env`.
+- **Pause-and-notify & optional Modal fallback:** If Google Flow, Gemini, Nano Banana, or TTS cannot run unattended, Charcha marks the job `paused`, records the exact reason, and notifies Telegram without switching to a paid fallback. See [opt-in private inference](modal.md); retire any older Modal endpoints.
 - **Dual review & gated publishing:** Watch and download MP4s in Charcha Studio (`GET /api/flow/reel-video?id=<jobId>&download=1`) or Telegram. Instagram publishing stays blocked until you explicitly approve the finished reel and confirm publish.
 - **10-Reel First-Rating Ledger (`data/flow/ratings.jsonl`):** Log your 0–100 rating in Studio or via `/rate <jobId> <score> <approve|revise|reject> [note]`, and check `/scores`. Only your first human rating per distinct reel counts toward the 10-reel window (baseline 72/100 → target 90+, max 2 below 90). AI pre-check scores never enter `ratings.jsonl`.
 
@@ -69,17 +69,7 @@ To run locally on Windows afterwards, double-click **Start Flow Bot.cmd** (or ru
 
 ## Running 24/7 on your Oracle server
 
-To keep the bot and daily scheduler live 24/7 even when your laptop is off:
-
-1. Run `npm run flow:login` once on your laptop to save your Google Flow session in `data/flow/browser-profile/`.
-2. Deploy and start the 24/7 `systemd` service on your Oracle server (`129.225.106.30`):
-   ```bash
-   bash ops/deploy-flow-oracle.sh
-   ```
-3. Useful management commands:
-   - `bash ops/deploy-flow-oracle.sh status` — check service status
-   - `bash ops/deploy-flow-oracle.sh logs` — view recent logs
-   - `bash ops/deploy-flow-oracle.sh sync-login` — refresh the Google Flow login session if Google ever asks you to sign in again
+Use the [Windows runbook](../ops/oracle/README.txt). Build the installer from a clean source tree with `python3 ops/oracle/package.py`, extract `charcha-oracle.zip` in Windows Charcha and run `Oracle.cmd check` first. Do not run the legacy uploader. The owner performs private Google sign-in and separate bot and HTTPS cutovers. Never upload a Windows browser profile.
 
 ## Using your signed-in Chrome account for Google Flow + Google Flow Music (recommended)
 
@@ -113,3 +103,7 @@ To run faceless Winniee reels automatically every day (shortlist → Gemini scri
 - **Character bible & brand rules:** Edit `data/flow/characters.json` (created automatically on first run with Nisha & Sashi in Hindi).
 - **Google Flow UI changes:** If Google updates Flow's DOM, inspect any `debug-scene-*.png` screenshot in `out/flow/<job-id>/` and update CSS selectors in `data/flow/selectors.json` (or `data/flow/music-selectors.json` for Flow Music) without editing code.
 
+
+### Public Winniee reels
+
+Start the separate read-only gallery with `npm run flow:gallery`. See [gallery setup and approval rules](gallery.md). Never expose the Studio server as the public gallery.

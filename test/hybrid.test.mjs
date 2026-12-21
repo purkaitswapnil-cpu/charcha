@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import os from "node:os";
+import path from "node:path";
+import fs from "node:fs";
+import { score, searchStock } from "../lib/flow/stock.mjs";
+import { produceFacelessReel } from "../lib/flow/standalone.mjs";
+import { formats, validateBoard } from "../lib/flow/director.mjs";
+import { envConfig } from "../lib/flow/config.mjs";
+import { execFileSync } from "node:child_process";
+import { ffmpeg } from "../lib/paths.mjs";
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "win-hybrid-"));
+process.env.FLOW_DATA_DIR = path.join(root, "data");
+process.env.FLOW_OUT_DIR = path.join(root, "out");
+process.env.FLOW_HYBRID_FALLBACK = "hold";
+const piece = {
+  id: "w-blue",
+  name: "Blue flower pendant",
+  category: "pendant",
+  brand: "winniee",
+  colours: ["blue"],
+  text: "blue petals",
+  photos: [
+    {
+      kind: "product",
+      src: path.resolve("data/shots/phulwari-botanical-pendant-mwtfjl9j.jpg"),
+    },
+    { kind: "styled", src: path.join(root, "wrong.jpg") },
+  ],
+};
+const board = {
+  title: "Neela phool",
+  tagline: "A little sky",
+  caption: "For you",
+  style: "tide",
+  beats: ["macro", "background", "product", "styled"].map((visualKind, i) => ({
+    visualKind,
+    action: "inspect flower",
+    lineHindi: "ये फूल देखा है कभी, आसमान की तरह नीला?",
+    cards: [
+      ["Ye phool", "dekha hai?"],
+      ["Aasmaan sa", "neela?"],
+    ],
+    queries: ["blue flower", "sky"],
+  })),
+};
+test("five directions and relevance gates", async () => {
+  for (const format of formats)
+    assert.deepEqual(
+      validateBoard({
+        ...board,
+        format,
+        jewellery: piece,
+        hook: board.beats[0].lineHindi,
+      }),
+      [],
+    );
+  assert.equal(score({ safe: true, scores: [7, 10, 10, 10, 10, 10, 10] }), 0);
+  assert.equal(score({ safe: false, scores: Array(7).fill(10) }), 0);
+  assert.equal(score({ safe: true, scores: Array(7).fill(9) }), 90);
+  const matches = await searchStock("pexels", "blue", true, "fake", async () =>
+    JSON.stringify({
+      videos: [
+        {
+          duration: 9,
+          id: 12,
+          video_files: [{ width: 720, height: 1280, link: "test" }],
+        },
+      ],
+    }),
+  );
+  assert.equal(matches[0].id, "pexels-v-12");
+});
+test("board, mismatch, stock hold, candidate selection, resume, manual approval", async () => {
+  execFileSync(ffmpeg(), [
+    "-v",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "color=c=blue:s=720x1280",
+    "-frames:v",
+    "1",
+    piece.photos[1].src,
+  ]);
+  const replies = [
+    {
+      usable: true,
+      styledMatch: false,
+      details: "blue",
+      concepts: ["discovery", "memory", "twist"].map((format, i) => ({
+        format,
+        idea: "idea " + i,
+        fit: 95 - i,
+      })),
+    },
+    board,
+    { pass: true, issues: [] },
+  ];
+  const options = {
+    cfg: { ...envConfig(), facelessAutopublish: true, flowMusicEnabled: false },
+    catalogOverride: [piece],
+    ttsProvider: "local_tone",
+    productId: piece.id,
+    pipeline: "hybrid",
+    useFlowStoryClips: true,
+    useFlowReveal: true,
+    useFlowMusic: false,
+    hybridServices: { ask: async () => replies.shift(), keys: {} },
+    flowRenderer: () => assert.fail("unexpected Flow generation"),
+    videoQcFn: async () => ({ passed: true, score: 99 }),
+    publishFn: () => assert.fail("unexpected publish"),
+  };
+  const held = await produceFacelessReel({ ...options, storyboardOnly: true });
+  assert.equal(held.pausedProvider, "storyboard");
+  assert.equal(held.productImagePath, held.styledImagePath);
+  assert.equal(held.script.beats[3].visualKind, "product");
+  assert.equal(held.audioClips, undefined);
+  const pause = await produceFacelessReel({ ...options, resumeJobId: held.id });
+  assert.equal(pause.pausedProvider, "stock");
+  replies.push({
+    rows: [
+      { index: 0, safe: false, scores: Array(7).fill(10) },
+      { index: 1, safe: true, scores: Array(7).fill(9), why: "blue sky" },
+    ],
+  });
+  options.hybridServices.keys = { pexels: "fake" };
+  options.hybridServices.search = async (p, q, v) =>
+    v ? [] : [{ id: q, provider: p }];
+  options.hybridServices.download = async (c, dir, i) => {
+    const file = path.join(dir, i + ".jpg");
+    fs.copyFileSync(piece.photos[1].src, file);
+    return file;
+  };
+  const job = await produceFacelessReel({ ...options, resumeJobId: held.id });
+  assert.equal(job.shots[1].id, "sky");
+  assert.equal(
+    job.status,
+    "awaiting_human_review",
+    JSON.stringify(job.technicalQc),
+  );
+  assert.ok(fs.existsSync(job.coverPath));
+  console.log(job.reelPath);
+});
+
+test('stock adapters keep eligible vertical files and correct photo attribution',async()=>{
+ const read=body=>async()=>JSON.stringify(body);
+ const videos=await searchStock('pixabay','flower',true,'fake',read({hits:[{id:12,duration:9,videos:{medium:{url:'vertical',width:720,height:1280}}},{id:13,duration:9,videos:{large:{url:'wide',width:1280,height:720}}}]}));
+ assert.deepEqual(videos.map(x=>x.asset),['vertical']);
+ const photos=await searchStock('unsplash','flower',false,'fake',read({results:[{id:'123',width:1800,urls:{regular:'photo'},user:{name:'author'},links:{download_location:'tracking',html:'page'}}]}));
+ assert.equal(photos[0].creator,'author');assert.equal(photos[0].tracking,'tracking');
+});

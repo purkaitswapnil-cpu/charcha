@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Winniee — Botanical jewellery films</title>
+    <meta name="description" content="Watch the stories behind Winniee’s preserved botanical jewellery." />
+    <meta property="og:title" content="Winniee · The reel collection" />
+    <meta property="og:type" content="website" />
+    <meta
+      property="og:description"
+      content="Little films about flowers, memories and handmade jewellery."
+    />
+    <link rel="stylesheet" href="gallery.css" />
+    <script type="module" src="gallery.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="./" aria-label="Winniee home"
+        ><svg viewBox="0 0 40 44" aria-hidden="true">
+          <path
+            d="M21 42Q24 26 17 16M21 32Q6 31 4 21Q15 20 21 32M21 37Q35 34 37 21Q23 24 21 37M17 16C-2 24-1 5 13 11C2-1 23-2 18 10C28-4 38 14 22 14C37 20 21 30 17 16Z"
+          /></svg
+        >Winniee</a
+      >
+    </header>
+    <main>
+      <section class="intro">
+        <span>Botanical jewellery</span>
+        <h1>The reel collection</h1>
+      </section>
+      <div class="bar">
+        <strong id="count"></strong
+        ><label hidden
+          >Sort by
+          <select aria-label="Sort reels">
+            <option>Newest first</option>
+            <option>Oldest first</option>
+          </select></label
+        >
+      </div>
+      <p id="notice" role="status">Loading reels…</p>
+      <button hidden id="retry">Try again</button>
+      <section id="grid" aria-label="Reels"></section>
+    </main>
+    <template
+      ><button class="tile">
+        <span class="frame"
+          ><video playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video
+          ><span class="play" aria-hidden="true"></span><small></small></span
+        ><strong></strong><span class="product"></span></button
+    ></template>
+    <dialog aria-labelledby="title">
+      <div class="viewer">
+        <video controls playsinline></video><button class="close" aria-label="Close reel">×</button>
+        <section>
+          <h2 id="title"></h2>
+          <strong id="piece"></strong>
+          <p id="caption"></p>
+          <p id="error" role="status"></p>
+          <button id="share">Share reel</button><input hidden readonly aria-label="Reel link" /><span
+            role="status"
+            id="feedback"
+          ></span>
+        </section>
+      </div>
+    </dialog>
+  </body>
+</html>
