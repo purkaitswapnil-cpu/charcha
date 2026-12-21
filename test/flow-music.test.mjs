@@ -535,3 +535,83 @@ test('daily faceless scheduler fires once per day when active and respects pause
   assert.deepEqual(events, ['pause', 'resume']);
   writeState({ dailyPaused: false });
 });
+
+test('autoResume finishes a paused faceless job from checkpoint without re-calling TTS or re-rendering saved Flow scenes', async (t) => {
+  const root = withTempFlowEnv(t);
+  const bin = ffmpeg();
+  const prodImg = makeFixtureImage(path.join(root, 'aqua.png'), '0x1e6b7b');
+  const styledImg = makeFixtureImage(path.join(root, 'aqua-styled.png'), '0x2d4a53');
+  const catalog = [{
+    id: 'w-aqua-bead-strand-necklace',
+    brand: 'winniee',
+    name: 'Aqua Bead Strand Necklace',
+    category: 'Necklaces',
+    colours: ['aqua', 'gold'],
+    text: 'Preserved botanicals with aqua beads',
+    photos: [
+      { kind: 'product', src: prodImg, url: '' },
+      { kind: 'styled', src: styledImg, url: '' },
+    ],
+  }];
+
+  const mkClip = (dest, color) => {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    execFileSync(bin, ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=360x640:d=5`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', dest]);
+    return dest;
+  };
+  const musicWav = makeToneWav(path.join(root, 'resume-music.wav'), 30, 329.63);
+  const savedMusic = saveTrackToLibrary({ filePath: musicWav, prompt: 'Aqua acoustic', style: 'tide', instrumental: true, durationSec: 30 });
+
+  // Run 1: saves 4 voiceover WAVs + Scene 1 & Scene 2 MP4s on disk, then pauses on Scene 3
+  const paused = await produceFacelessReel({
+    useGeminiScript: false,
+    ttsProvider: 'local_tone',
+    visualProvider: 'flow',
+    useFlowStoryClips: true,
+    useFlowReveal: true,
+    useFlowMusic: true,
+    catalogOverride: catalog,
+    flowRenderer: async (flowJob) => {
+      const s1 = mkClip(path.join(flowJob.outDir, 'take-1-scene-01.mp4'), '0x204050');
+      const s2 = mkClip(path.join(flowJob.outDir, 'take-1-scene-02.mp4'), '0x305060');
+      updateJob(flowJob.id, { sceneFiles: { 1: s1, 2: s2 } });
+      throw new Error('Popover intercepted scene 3 upload');
+    },
+  });
+  assert.equal(paused.status, 'paused');
+
+  //Simulate legacy paused job JSON that didn't store productImagePath on the job record (like flow-20261220-567ec8)
+  updateJob(paused.id, { productImagePath: null });
+
+  // Run 2: autoResume=true with ttsProvider='gemini' and NO GEMINI_API_KEY (would fail immediately if TTS were re-called!)
+  let receivedSavedScenes = null;
+  let receivedSkipStitch = false;
+  const resumed = await produceFacelessReel({
+    autoResume: true,
+    useGeminiScript: false,
+    ttsProvider: 'gemini',
+    visualProvider: 'flow',
+    useFlowStoryClips: true,
+    useFlowReveal: true,
+    useFlowMusic: true,
+    catalogOverride: catalog,
+    cfg: { geminiApiKey: '', flowMusicInstrumental: true, flowMusicReuse: true },
+    flowRenderer: async (flowJob, opts) => {
+      receivedSavedScenes = { ...flowJob.sceneFiles };
+      receivedSkipStitch = Boolean(opts?.skipStitch);
+      const s3 = mkClip(path.join(flowJob.outDir, 'take-1-scene-03.mp4'), '0xd4a017');
+      return { clips: [flowJob.sceneFiles[1], flowJob.sceneFiles[2], s3] };
+    },
+    musicGenerator: async () => ({ trackPath: savedMusic.filePath, track: savedMusic, cached: true }),
+    videoQcFn: async () => ({ passed: true, score: 95, issues: [], summary: 'Crisp reveal and Leda audio.' }),
+    runVideoQc: true,
+  });
+
+  assert.equal(resumed.id, paused.id, 'Must resume the existing paused job instead of creating a new one');
+  assert.equal(resumed.status, 'awaiting_human_review');
+  assert.equal(receivedSkipStitch, true);
+  assert.ok(receivedSavedScenes?.[1] && receivedSavedScenes?.[2], 'Scenes 1 & 2 must be reused without re-rendering');
+  assert.ok(fs.existsSync(resumed.reelPath));
+  assert.equal(resumed.technicalQc.passed, true);
+  assert.equal(resumed.videoQc.score, 95);
+});
