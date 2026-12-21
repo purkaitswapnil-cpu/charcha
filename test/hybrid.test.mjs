@@ -63,6 +63,21 @@ test("five directions and relevance gates", async () => {
     beats: board.beats.map((b, i) => (i === 0 ? { ...b, lineHindi: "Kya hai ye?" } : b)),
   });
   assert.ok(romanErrors.some((e) => /Devanagari/i.test(e)), `Expected explicit Devanagari error, got: ${romanErrors}`);
+  const { normalizeBoard } = await import("../lib/flow/director.mjs");
+  const noisy = normalizeBoard({
+    ...structuredClone(board),
+    title: "Neelā Phool — Special Edition Drop",
+    format: "discovery",
+    jewellery: piece,
+    beats: board.beats.map((b, i) =>
+      i === 0
+        ? { ...b, cards: [["Ye phool kabhi murjhaate nahi", "Asli khushboo hamesha!"], ["Dekho zara paas se abhi", "Neela rang bilkul asli"]] }
+        : { ...b },
+    ),
+  });
+  assert.deepEqual(validateBoard(noisy), []);
+  assert.ok(noisy.title.length <= 24);
+  assert.ok(noisy.beats[0].cards.flat().every((line) => line.length <= 23));
   assert.equal(score({ safe: true, scores: [7, 10, 10, 10, 10, 10, 10] }), 0);
   assert.equal(score({ safe: false, scores: Array(7).fill(10) }), 0);
   assert.equal(score({ safe: true, scores: Array(7).fill(9) }), 90);

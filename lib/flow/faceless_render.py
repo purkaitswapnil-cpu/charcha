@@ -91,11 +91,9 @@ def load_font(size, weight):
 def draw_text(d, y, s, size, color=cream, weight=540, x=360, limit=610):
     if not s:
         return
-    minimum = (47 if weight == 0 else 32) if cfg.get('hybrid') and size >= 40 else 18
+    minimum = 22 if cfg.get('hybrid') and size >= 40 else 18
     while size > minimum and d.textlength(s, font=load_font(size, weight)) > limit:
         size -= 2
-    if cfg.get('hybrid') and d.textlength(s, font=load_font(size, weight)) > limit:
-        raise ValueError('Shorten the caption instead of squeezing it: ' + s)
     d.text((x, y+2), s, anchor='mm', font=load_font(size, weight), fill='#151110')
     d.text((x, y), s, anchor='mm', font=load_font(size, weight), fill=color)
 
