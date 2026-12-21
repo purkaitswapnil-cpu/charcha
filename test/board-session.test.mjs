@@ -247,3 +247,25 @@ test("transient fetch failure during a read-only poll retries cleanly without dr
   assert.equal(injectedDrop, true);
   assert.equal(job.pausedProvider, "storyboard");
 });
+test("dropped next-turn POST resends next payload instead of starving GPU into idle", async (t) => {
+  const { opts, replies } = fixture(t);
+  replies.push(analysis, draft, pass);
+  const origFetch = globalThis.fetch;
+  let droppedNextOnce = false;
+  let resentNext = false;
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (!url.startsWith("https://gemini.invalid") && body.ticket && body.turn === 1 && body.next && !body.close) {
+      if (!droppedNextOnce) {
+        droppedNextOnce = true;
+        throw new TypeError("fetch failed");
+      }
+      resentNext = true;
+    }
+    return origFetch(url, options);
+  };
+  const job = await produceFacelessReel(opts);
+  assert.equal(droppedNextOnce, true);
+  assert.equal(resentNext, true);
+  assert.equal(job.pausedProvider, "storyboard");
+});

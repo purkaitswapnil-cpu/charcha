@@ -179,7 +179,7 @@ def receive(ticket, turn, expiry):
     count = mail.get(partition=partition, timeout=max(1, min(60, expiry-time.time())))
     if not 1 <= count <= 42:
         raise ValueError('bad turn')
-    return json.loads(b''.join(mail.get(partition=partition, block=False) for _ in range(count)))
+    return json.loads(b''.join(mail.get(partition=partition, timeout=10) for _ in range(count)))
 
 
 def exchange(payload, metadata):
