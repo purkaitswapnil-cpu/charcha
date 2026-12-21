@@ -127,7 +127,7 @@ test("board, mismatch, stock hold, candidate selection, resume, manual approval"
     productId: piece.id,
     pipeline: "hybrid",
     useFlowStoryClips: true,
-    useFlowReveal: true,
+    useFlowReveal: false,
     useFlowMusic: false,
     hybridServices: { ask: async () => replies.shift(), keys: {} },
     flowRenderer: () => assert.fail("unexpected Flow generation"),
@@ -164,6 +164,77 @@ test("board, mismatch, stock hold, candidate selection, resume, manual approval"
   );
   assert.ok(fs.existsSync(job.coverPath));
   console.log(job.reelPath);
+});
+
+test("hybrid mode rejects 0-background boards and combines stock background with one script-driven Flow product video", async () => {
+  const zeroBg = validateBoard({
+    ...board,
+    format: "discovery",
+    jewellery: piece,
+    hook: board.beats[0].lineHindi,
+    beats: board.beats.map((b) => ({ ...b, visualKind: b.visualKind === "background" ? "product" : b.visualKind })),
+  });
+  assert.ok(zeroBg.some((e) => /background/i.test(e)), `Expected 0-background rejection, got: ${zeroBg}`);
+
+  const flowClip = path.join(root, "flow-product.mp4");
+  execFileSync(ffmpeg(), [
+    "-v", "error", "-y",
+    "-f", "lavfi", "-i", "testsrc2=s=720x1280:d=4:r=24",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p",
+    flowClip,
+  ]);
+  const replies = [
+    {
+      usable: true,
+      styledMatch: false,
+      details: "blue pressed petals in clear oval resin pendant",
+      concepts: ["discovery", "memory", "twist"].map((format, i) => ({
+        format,
+        idea: "flow idea " + i,
+        fit: 96 - i,
+      })),
+    },
+    board,
+    { pass: true, issues: [] },
+    {
+      rows: [
+        { index: 0, safe: true, scores: Array(7).fill(9), why: "matching blue petals" },
+      ],
+    },
+  ];
+  let capturedFlowJob = null;
+  const job = await produceFacelessReel({
+    cfg: { ...envConfig(), flowMusicEnabled: false, useFlowReveal: true },
+    catalogOverride: [piece],
+    ttsProvider: "local_tone",
+    productId: piece.id,
+    pipeline: "hybrid",
+    useFlowStoryClips: true,
+    useFlowReveal: true,
+    useFlowMusic: false,
+    hybridServices: {
+      ask: async () => replies.shift(),
+      keys: { pexels: "fake" },
+      search: async (p, q, v) => (v ? [] : [{ id: `p-${q}`, provider: p }]),
+      download: async (c, dir, i) => {
+        const file = path.join(dir, i + ".jpg");
+        fs.copyFileSync(piece.photos[1].src, file);
+        return file;
+      },
+    },
+    flowRenderer: async (fj) => {
+      capturedFlowJob = fj;
+      return { clips: [flowClip] };
+    },
+    videoQcFn: async () => ({ passed: true, score: 95 }),
+  });
+  assert.ok(capturedFlowJob, "Expected Flow renderer to be called for the single product video");
+  assert.equal(capturedFlowJob.script.scenes.length, 1);
+  assert.equal(capturedFlowJob.script.scenes[0].useProductImage, true);
+  assert.match(capturedFlowJob.script.scenes[0].visualPrompt, /inspect flower/i);
+  assert.equal(job.status, "awaiting_human_review", JSON.stringify(job.technicalQc));
+  assert.ok(fs.existsSync(job.reelPath));
+  assert.ok(fs.existsSync(job.coverPath));
 });
 
 test('stock adapters keep eligible vertical files and correct photo attribution',async()=>{

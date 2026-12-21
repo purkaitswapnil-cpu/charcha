@@ -40,7 +40,7 @@ const draft = {
   caption: "A flower",
   tagline: "Sky blue",
   style: "tide",
-  beats: ["macro", "product", "macro", "product"].map((visualKind) => ({
+  beats: ["macro", "background", "product", "product"].map((visualKind) => ({
     visualKind,
     action: "blue flower",
     lineHindi: "फूल देखा है कभी?",
@@ -48,6 +48,7 @@ const draft = {
       ["Ye phool", "dekha hai?"],
       ["Aasmaan sa", "neela?"],
     ],
+    queries: ["blue flower petals", "morning sunlit linen"],
   })),
 };
 const pass = { pass: true, issues: [] };
