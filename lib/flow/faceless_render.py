@@ -364,6 +364,8 @@ with tempfile.TemporaryDirectory() as tmp_str:
             frames = beat_video_frames[beat_idx]
             if end:
                 im = hero('styled' if beats[-1]['visualKind']=='styled' else 'product').copy()
+            elif kind == 'flow_reveal' and flow_frames:
+                im = Image.open(flow_frames[frame_index(dt, beat_len, len(flow_frames), FPS, reveal=True)]).convert('RGB')
             elif frames:
                 im = Image.open(frames[frame_index(dt,beat_len,len(frames),FPS)]).convert('RGB')
             elif kind == 'background':
@@ -434,7 +436,7 @@ with tempfile.TemporaryDirectory() as tmp_str:
                 transition_step = 0
         last_frame = im
 
-        if not cover_saved and ((kind=='product' and prog>=.45) if hybrid else fr >= round((starts[2] + .78 * (starts[3]-starts[2])) * FPS)):
+        if not cover_saved and ((kind in ('product', 'flow_reveal') and prog>=.45) if hybrid else fr >= round((starts[2] + .78 * (starts[3]-starts[2])) * FPS)):
             out_frame.save(cover_path, quality=92)
             cover_saved = True
 
