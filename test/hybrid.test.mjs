@@ -55,6 +55,14 @@ test("five directions and relevance gates", async () => {
       }),
       [],
     );
+  const romanErrors = validateBoard({
+    ...board,
+    format: "discovery",
+    jewellery: piece,
+    hook: "Kya hai ye?",
+    beats: board.beats.map((b, i) => (i === 0 ? { ...b, lineHindi: "Kya hai ye?" } : b)),
+  });
+  assert.ok(romanErrors.some((e) => /Devanagari/i.test(e)), `Expected explicit Devanagari error, got: ${romanErrors}`);
   assert.equal(score({ safe: true, scores: [7, 10, 10, 10, 10, 10, 10] }), 0);
   assert.equal(score({ safe: false, scores: Array(7).fill(10) }), 0);
   assert.equal(score({ safe: true, scores: Array(7).fill(9) }), 90);
