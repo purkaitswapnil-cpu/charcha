@@ -9,6 +9,7 @@
     "sync": "node lib/sync.mjs",
     "flow": "node lib/flow/daemon.mjs daemon",
     "flow:studio": "node server.mjs --open-flow",
+    "flow:gallery": "node gallery/server.mjs",
     "flow:scout": "node lib/flow/daemon.mjs scout",
     "flow:watch": "node lib/flow/daemon.mjs watch",
     "flow:setup": "node lib/flow/daemon.mjs setup",

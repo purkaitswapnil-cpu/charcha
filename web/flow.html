@@ -129,6 +129,7 @@
         <select id="facelessTts">
           <option value="">Default TTS (.env)</option>
           <option value="auto">Auto · best installed Hindi TTS</option>
+          <option value="gemini">Gemini · configured voice</option>
           <option value="piper">Piper offline Hindi (free)</option>
           <option value="edge">Edge Hindi (free)</option>
           <option value="local_tone">Offline preview tone (0 API)</option>
@@ -136,6 +137,13 @@
         <select id="facelessMusicTrack" style="min-width:190px">
           <option value="">Music: Default / auto</option>
         </select>
+        <label>Direction <select id="direction"><option value="classic">Classic</option><option value="hybrid">Hybrid · catalogue lock</option></select></label>
+        <div id="hybridPanel" hidden>
+          <label>Story <select id="format"><option value="auto">Best fit</option><option value="twist">Twist</option><option value="humour">Humour</option><option value="memory">Memory</option><option value="metaphor">Visual metaphor</option><option value="discovery">Product discovery</option></select></label>
+          <label><input id="storyboard" type="checkbox" checked> Stop for storyboard review</label>
+          <div class="meta" id="stockNote"></div>
+          <a id="coverrCredit" href="https://coverr.co/" target="_blank" rel="noopener noreferrer" hidden>Videos by Coverr</a>
+        </div>
         <label style="font-size:13px"><input type="checkbox" id="facelessFlowStory"> Google Flow story beats (1–2)</label>
         <label style="font-size:13px"><input type="checkbox" id="facelessFlowReveal"> Google Flow Veo reveal (beat 3)</label>
         <label style="font-size:13px"><input type="checkbox" id="facelessFlowMusic"> Google Flow Music</label>
@@ -492,7 +500,21 @@ function showFilms(data) {
   if(data.demo){$('#localReview').disabled=true;$('#localReview').checked=false;$('#localNote').textContent='Sandbox preview · local renders only. No publishing.'}
   showFaceless(data);
 }
+function syncMode(){
+  const hybrid=$('#direction').value==='hybrid';
+  $('#hybridPanel').hidden=!hybrid;
+  $('#facelessStyle').hidden=hybrid;
+  for(const key of ['Story','Reveal'])$('#facelessFlow'+key).parentElement.hidden=hybrid;
+  $('#renderFacelessBtn').textContent=hybrid&&$('#storyboard').checked?'Create storyboard':'Generate Faceless Reel';
+}
+$('#direction').onchange=$('#storyboard').onchange=syncMode;
 function showFaceless(data) {
+  $('#coverrCredit').hidden=!data.stock?.includes('coverr');
+  $('#stockNote').textContent=`Stock: ${data.stock?.join(', ')||'local only'}. Storyboards use Gemini. Full renders also use voice, review and selected music. No automatic publishing.`;
+  for (const [key,val] of Object.entries(data.defaults || {})) {
+    const field = $('#facelessFlow'+key);
+    if(field && !field.dataset.initialized) { field.checked=val; field.dataset.initialized='yes'; }
+  }
   const r = data.ratings || { distinctCount: 0, windowSize: 10, baselineMean: 72, targetMean: 90, maxBelow90: 2, below90: 0, mean: null, status: 'collecting' };
   const stats = $('#qualityStats');
   if (stats) {
@@ -568,10 +590,50 @@ function showFaceless(data) {
     const meta = document.createElement('div');
     meta.className = 'meta';
     meta.style.margin = '4px 0 8px';
-    const qcText = job.technicalQc ? `${job.technicalQc.duration}s · ${job.technicalQc.passed ? 'QC pass' : 'QC hold'}` : job.status;
+    const qcText = job.technicalQc ? `${job.technicalQc.duration}s · ${job.technicalQc.passed ? 'Technical pass' : 'Technical hold'}` : job.status;
     const rateText = job.humanRating ? ` · Rated ${job.humanRating.score}/100 (${job.humanRating.decision})` : '';
     meta.textContent = `${job.status.replaceAll('_', ' ')} · ${qcText}${rateText}`;
     body.append(title, meta);
+    if(job.script?.hybrid){
+      const board=document.createElement('details');board.open=job.status==='paused';
+      const label=document.createElement('summary');label.textContent=`${job.script.format} · Storyboard & sources`;board.append(label);
+      const content=document.createElement('div');content.style.whiteSpace='pre-wrap';
+      content.textContent=[job.brief?.details,job.brief?.reason,...(job.brief?.concepts||[]).map(c=>`${c.format}: ${c.idea}`),...job.script.beats.map((b,i)=>`${i+1}. ${b.action}\n${b.lineHindi}\n${b.cards.map(c=>c.join(' ')).join(' / ')}\n${job.shots?.[i]?.provider||b.visualKind} ${job.shots?.[i]?.creator||''} ${job.shots?.[i]?.page||''}`)].join('\n\n');
+      if(Object.values(job.shots||{}).some(s=>s.provider==='coverr'))content.textContent+=`\n\nPost caption:\n${job.script.caption}`;
+      board.append(content);body.append(board);
+      if(job.status==='paused'){
+        const resume=document.createElement('button');resume.className='btn';resume.textContent='Approve & resume';
+        resume.onclick=async()=>{
+          if(!confirm(`Render with saved voice and music settings and ${job.hybridFallback==='hold'?'no generated background':job.hybridFallback+' fallback'}? Provider charges may apply.`))return;
+          resume.disabled=true;
+          try{await api('/api/flow/render-board',{body:{id:job.id,confirm:true,sendToTelegram:$('#facelessSendTg').checked}});await loadStudioState();}
+          catch(e){$('#facelessNote').textContent=e.message;resume.disabled=false;}
+        };body.append(resume);
+      }
+    }
+    meta.textContent += job.videoQc ? ` · Creative ${job.videoQc.score ?? '—'}/100 ${job.videoQc.passed?'pass':'hold'}` : job.reviewRequired ? ' · Creative review pending' : ' · Creative review not run';
+    if(job.previewOnly) meta.textContent += ' · Preview tone only';
+    for (const issue of [job.error,job.videoQc?.summary,...(job.technicalQc?.issues||[]),...(job.videoQc?.issues||[])].filter(Boolean)) {
+      const note=document.createElement('p'); note.textContent=issue; body.append(note);
+    }
+    if(job.renderOptions && job.reelPath && ['awaiting_human_review','qc_hold','needs_revision','rejected','final_approved'].includes(job.status)) {
+      const choices = [...(job.renderOptions.story?['story1','story2']:[]),...(job.renderOptions.reveal?['reveal']:[]),'music'];
+      const row=document.createElement('div');
+      for(const part of choices) {
+        const btn=document.createElement('button'); btn.className='btn ghost'; btn.textContent='Redo '+part;
+        btn.onclick=async()=>{
+          if(!confirm(`Use Flow credits for ${part}? Creates a new draft without publishing.`))return;
+          row.querySelectorAll('button').forEach(b=>b.disabled=true);
+          try {
+            const {job:take}=await api('/api/flow/retake',{body:{jobId:job.id,part,confirmCredits:true}});
+            toast(take.error || `New draft: ${take.status.replaceAll('_',' ')}`);
+            await loadStudioState();
+          }catch(err){toast(err.message);}finally{row.querySelectorAll('button').forEach(b=>b.disabled=false);}
+        };
+        row.append(btn);
+      }
+      body.append(row);
+    }
 
     if (job.status === 'paused' && job.pausedReason) {
       const warn = document.createElement('div');
@@ -593,7 +655,7 @@ function showFaceless(data) {
       pubBtn.className = 'btn';
       pubBtn.style.cssText = 'font-size:12px;padding:6px 10px;margin-bottom:8px';
       const approved = job.humanRating?.decision === 'approve' || job.status === 'final_approved';
-      pubBtn.disabled = !approved || job.status === 'posted';
+      pubBtn.disabled = !approved || job.status === 'posted' || !job.technicalQc?.passed || job.videoQc?.passed===false || (job.reviewRequired && !job.videoQc) || !!job.previewOnly;
       pubBtn.textContent = job.status === 'posted' ? 'Published to IG' : 'Publish to IG';
       pubBtn.onclick = async () => {
         if (!confirm(`Publish "${job.script?.title || job.id}" to Instagram now?`)) return;
@@ -641,10 +703,11 @@ function showFaceless(data) {
 $('#renderFacelessBtn')?.addEventListener('click', async () => {
   const btn = $('#renderFacelessBtn');
   btn.disabled = true;
-  $('#facelessNote').textContent = 'Rendering faceless shortlist reel locally…';
+  $('#facelessNote').textContent = $('#direction').value==='hybrid' && $('#storyboard').checked ? 'Reviewing product photos and writing the storyboard…' : 'Rendering faceless shortlist reel locally…';
   try {
     const res = await api('/api/flow/faceless', {
       body: {
+        pipeline:$('#direction').value,format:$('#format').value,storyboardOnly:$('#direction').value==='hybrid'&&$('#storyboard').checked,
         productId: $('#facelessPiece').value,
         style: $('#facelessStyle').value,
         ttsProvider: $('#facelessTts').value || undefined,
@@ -658,7 +721,7 @@ $('#renderFacelessBtn')?.addEventListener('click', async () => {
     });
     $('#facelessNote').textContent = res.job.status === 'paused'
       ? `Paused: ${res.job.pausedReason}`
-      : `Ready for review · ${res.job.id} (${res.job.technicalQc?.duration || '—'}s)`;
+      : res.job.error || `${res.job.status.replaceAll('_',' ')} · ${res.job.id} (${res.job.technicalQc?.duration || '—'}s)`;
     await loadStudioState();
   } catch (err) {
     $('#facelessNote').textContent = err.message;

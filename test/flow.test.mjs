@@ -360,7 +360,7 @@ test('post-render visual QC sends the reference and a complete review video to G
   const dir = withTempFlowDirs(t);
   const reelPath = path.join(dir, 'reel.mp4');
   const prodPath = path.join(dir, 'product.jpg');
-  const r1 = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=orange:s=360x640:d=2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', reelPath], { stdio: 'ignore' });
+  const r1 = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=orange:s=360x640:d=2', '-f','lavfi','-i','sine=duration=2','-c:a','aac','-c:v', 'libx264', '-pix_fmt', 'yuv420p', reelPath], { stdio: 'ignore' });
   const r2 = spawnSync(bin, ['-y', '-f', 'lavfi', '-i', 'color=c=pink:s=200x200:d=0.1', '-frames:v', '1', prodPath], { stdio: 'ignore' });
   assert.equal(r1.status, 0);
   assert.equal(r2.status, 0);
@@ -381,6 +381,11 @@ test('post-render visual QC sends the reference and a complete review video to G
   });
   t.after(() => server.close());
 
+  const silent = path.join(dir,'silent.mp4');
+  assert.equal(spawnSync(bin,['-i',reelPath,'-an','-c:v','copy',silent]).status,0);
+  await assert.rejects(reviewRenderedVideo({reelPath:silent,outDir:dir,script:{}},
+    {cfg:{geminiApiKey:'k',geminiBaseUrl:url}}),/ffmpeg exited/);
+  assert.equal(receivedImages,0);
   const qc = await reviewRenderedVideo(
     { id: 'flow-qc', reelPath, outDir: dir, productImagePath: prodPath, script: { title: 'Test', jewellery: { name: 'Rose Studs' } } },
     { cfg: { geminiApiKey: 'k', geminiModel: 'gemini-2.5-flash', geminiBaseUrl: url } },

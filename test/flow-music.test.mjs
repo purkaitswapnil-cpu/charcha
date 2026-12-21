@@ -194,6 +194,7 @@ test('Google Flow Music driver captures audio, caches in library, and reuses tra
   const wavFixture = makeToneWav(path.join(root, 'fixture.wav'), 6, 261.63);
   const wavBuf = fs.readFileSync(wavFixture);
 
+  let instrumentalEnabled=false;
   let generateClicks = 0;
   const fakeSessionFactory = async () => {
     const listeners = new Map();
@@ -220,8 +221,8 @@ test('Google Flow Music driver captures audio, caches in library, and reuses tra
           return {
             first: () => ({
               isVisible: async () => true,
-              getAttribute: async () => 'false',
-              click: async () => {},
+              getAttribute: async () => String(instrumentalEnabled),
+              click: async () => {instrumentalEnabled=true;},
             }),
           };
         }
@@ -454,7 +455,7 @@ test('faceless autopilot batches Flow story + reveal clips, runs video QC, and a
   // Passing QC (>= 90) -> auto-publishes cleanly
   const posted = await produceFacelessReel({
     useGeminiScript: false,
-    ttsProvider: 'local_tone',
+    audioOverrides: Object.fromEntries([0,1,2,3].map(i=>[i,makeToneWav(path.join(root,`line${i}.wav`),4)])),
     visualProvider: 'flow',
     useFlowStoryClips: true,
     useFlowReveal: true,

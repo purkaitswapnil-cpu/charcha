@@ -120,7 +120,10 @@ test('provider readiness checks report free Hindi TTS and Nano Banana gating cle
   });
 });
 
-test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit and passes technical QC', async () => {
+test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit and passes technical QC', async (t) => {
+  const old=process.env.FLOW_MODAL_ENABLED;
+  process.env.FLOW_MODAL_ENABLED='1';
+  t.after(()=>{if(old===undefined) delete process.env.FLOW_MODAL_ENABLED;else process.env.FLOW_MODAL_ENABLED=old;});
   await withTempFlowEnv(async (root) => {
     const prodImg = makeFixtureImage(path.join(root, 'prod.png'), '0xd4a017');
     const styledImg = makeFixtureImage(path.join(root, 'styled.png'), '0x3b6e4c');
@@ -148,9 +151,14 @@ test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit 
       async sendMessage(text, extra) { sentMessages.push({ text, extra }); },
     };
 
+    const recorded = path.join(root,'fixture.wav');
+    execFileSync(ffmpeg(),['-v','error','-f','lavfi','-i','sine=duration=4',recorded]);
     const job = await produceFacelessReel({
       useGeminiScript: false,
-      ttsProvider: 'local_tone',
+      audioOverrides: [recorded,recorded,recorded,recorded],
+      autoPublish: true, runVideoQc: false,
+      videoQcFn: async()=>({passed:true,score:95,issues:[],summary:'Fixture'}),
+      publishFn: async()=>({posted:true}),
       visualProvider: 'local',
       sendToTelegram: true,
       catalogOverride: catalog,
@@ -158,6 +166,8 @@ test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit 
     });
 
     assert.equal(job.status, 'awaiting_human_review');
+    assert.equal(job.reviewRequired,true);
+    assert.equal(job.videoQc.score,95);
     assert.ok(fs.existsSync(job.reelPath));
     assert.ok(fs.existsSync(job.coverPath));
     assert.equal(job.technicalQc.passed, true);

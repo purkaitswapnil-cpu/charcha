@@ -1,4 +1,6 @@
 """Render a 20-28s faceless 9:16 Winniee product ad from a local manifest. Zero network calls."""
+from edit_timeline import frame_index, onsets, plan
+import io
 import array
 import colorsys
 import functools
@@ -65,9 +67,21 @@ def ease(v):
     return (1 - math.cos(math.pi * max(0.0, min(1.0, v)))) / 2
 
 @functools.cache
+def unpack_font(name):
+    from fontTools.ttLib import TTFont
+    font = TTFont(fonts_dir / f'{name}.woff2')
+    font.flavor = None
+    buf = io.BytesIO()
+    font.save(buf)
+    return buf.getvalue()
+
+@functools.cache
 def load_font(size, weight):
     name = 'jost-latin-wght-normal' if weight else 'cormorant-garamond-latin-wght-italic'
-    f = ImageFont.truetype(str(fonts_dir / f'{name}.woff2'), size)
+    try:
+        f = ImageFont.truetype(str(fonts_dir / f'{name}.woff2'), size)
+    except OSError:
+        f = ImageFont.truetype(io.BytesIO(unpack_font(name)), size)
     try:
         f.set_variation_by_axes([weight or 650])
     except Exception:
@@ -77,8 +91,12 @@ def load_font(size, weight):
 def draw_text(d, y, s, size, color=cream, weight=540, x=360, limit=610):
     if not s:
         return
-    while size > 18 and d.textlength(s, font=load_font(size, weight)) > limit:
+    minimum = (47 if weight == 0 else 32) if cfg.get('hybrid') and size >= 40 else 18
+    while size > minimum and d.textlength(s, font=load_font(size, weight)) > limit:
         size -= 2
+    if cfg.get('hybrid') and d.textlength(s, font=load_font(size, weight)) > limit:
+        raise ValueError('Shorten the caption instead of squeezing it: ' + s)
+    d.text((x, y+2), s, anchor='mm', font=load_font(size, weight), fill='#151110')
     d.text((x, y), s, anchor='mm', font=load_font(size, weight), fill=color)
 
 def cover_crop(im, zoom=1.0, cx=0.5, cy=0.5):
@@ -87,6 +105,27 @@ def cover_crop(im, zoom=1.0, cx=0.5, cy=0.5):
     left = max(0.0, min(im.width - cw, cx * im.width - cw / 2))
     top = max(0.0, min(im.height - ch, cy * im.height - ch / 2))
     return im.resize((W, H), Image.Resampling.BICUBIC, (left, top, left + cw, top + ch))
+
+@functools.lru_cache(maxsize=4)
+def portrait_plate(source):
+    # Extend the photo's edge colours into the portrait margins, never stretch the jewellery.
+    im = product_im if source == 'product' else styled_im
+    back = cover_crop(im, 1.3).filter(ImageFilter.GaussianBlur(72))
+    return ImageEnhance.Brightness(back).enhance(.65)
+
+@functools.lru_cache(maxsize=16)
+def feather(w,h):
+    edge = Image.new('L',(w,h))
+    ImageDraw.Draw(edge).rectangle((14,20,w-15,h-21),fill=255)
+    return edge.filter(ImageFilter.GaussianBlur(10))
+
+def portrait(source, progress):
+    im = product_im if source == 'product' else styled_im
+    scale = min(W/im.width, 910/im.height) * (.935+.065*progress)
+    w,h = max(1,round(im.width*scale)),max(1,round(im.height*scale))
+    plate = portrait_plate(source).copy()
+    plate.paste(im.resize((w,h),Image.Resampling.LANCZOS),((W-w)//2,round(467-h/2)),feather(w,h))
+    return plate
 
 def make_music_bed(path, duration, style_key):
     sr = 44100
@@ -137,20 +176,25 @@ def probe_duration(path):
             [ffprobe, '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', str(path)],
             text=True,
         ).strip()
-        return max(1.0, float(out))
-    except Exception:
-        return 4.5
+        return float(out)
+    except Exception as exc:
+        raise ValueError(f'Cannot measure {path}') from exc
 
+hybrid = cfg.get('hybrid', False)
 beats = cfg['beats']
 audio_files = cfg['audioClips']
-starts = []
-cursor = 0.25
-for idx, beat in enumerate(beats):
-    starts.append(cursor)
-    clip_dur = probe_duration(audio_files[idx]) if idx < len(audio_files) else float(beat.get('durationSec', 4.5))
-    beat_dur = max(float(beat.get('durationSec', 4.5)), clip_dur + 0.55)
-    cursor += beat_dur
-duration = max(21.0, min(29.0, math.ceil(cursor + 2.4)))
+# Remove only the leading quiet region; preserve musical rests and decay.
+music_path_raw = cfg.get('musicPath')
+if music_path_raw:
+    clean = out_dir / 'soundtrack.wav'
+    sp.run([ffmpeg,'-v','error','-y','-i',music_path_raw,'-t','31','-af',
+            'silenceremove=start_periods=1:start_threshold=-50dB:start_duration=0.045:start_silence=0.025',
+            '-ar','44100','-ac','2',str(clean)], check=True)
+    cfg['musicPath'] = str(clean)
+voice_lengths = [probe_duration(p) for p in audio_files]
+starts, duration = plan(beats, voice_lengths, onsets(ffmpeg, cfg.get('musicPath')), FPS)
+voice_starts = [s + .12 for s in starts]
+(out_dir / 'timing.json').write_text(json.dumps(dict(cuts=starts, voices=voice_starts, seconds=duration)), 'utf8')
 
 backdrops = []
 for b_path in cfg.get('backgroundImages', []):
@@ -160,8 +204,27 @@ for b_path in cfg.get('backgroundImages', []):
         backdrops.append(None)
 
 mask = Image.new('L', (1, H))
-mask.putdata([round(185 * ease((y - 930) / 260) + 36 * ease((130 - y) / 130)) for y in range(H)])
+mask.putdata([round(170 * ease((y - 850) / 220) + 36 * ease((130 - y) / 130)) for y in range(H)])
+if hybrid:
+    mask.putdata([round(232 * ease((y - 703) / 328)) for y in range(H)])
 mask = mask.resize((W, H))
+
+@functools.lru_cache(maxsize=2)
+def hero(source):
+    # Fill edge to edge. Extend the actual edge colours outside square catalogue photos.
+    photo = styled_im if source == 'styled' else product_im
+    if photo.width/photo.height < .57:
+        return cover_crop(photo)
+    height = round(W*photo.height/photo.width)
+    img = photo.resize((W, height), Image.Resampling.LANCZOS)
+    top = max(0, (904-height)//2)
+    result = Image.new('RGB',(W,H))
+    result.paste(img,(0,top))
+    for a,b,row in [(0,top,0),(top+height,H,height-1)]:
+        if b>a:
+            strip = img.crop((0,row,W,row+1)).resize((W,b-a)).filter(ImageFilter.GaussianBlur(7))
+            result.paste(strip,(0,a))
+    return result
 
 def editorial_backdrop(idx, t):
     base = Image.new('RGB', (180, 320), shade)
@@ -180,18 +243,24 @@ with tempfile.TemporaryDirectory() as tmp_str:
         make_music_bed(music_path, duration, cfg.get('style', 'sunroom'))
 
     mix_wav = tmp / 'mix.wav'
-    inputs = ['-stream_loop', '-1', '-i', str(music_path)]
+    if probe_duration(music_path) < duration - .03:
+        raise ValueError('Music too short for this edit; select a full track')
+    inputs = ['-i', str(music_path)]
     filters = [
         f'[0:a]atrim=0:{duration:.2f},asetpts=PTS-STARTPTS,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=in:st=0:d=0.35,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
     ]
-    labels = ['[m]']
+    labels = []
     voice_eq = 'highpass=f=85,equalizer=f=300:t=q:w=1:g=-2,highshelf=f=5550:g=-4,loudnorm=I=-16:TP=-2:LRA=7,aresample=44100'
     for i, afile in enumerate(audio_files):
         inputs += ['-i', str(afile)]
-        ms = round(starts[i] * 1000)
+        ms = round(voice_starts[i] * 1000)
         filters.append(f'[{i + 1}:a]{voice_eq},adelay={ms}:all=1[v{i}]')
         labels.append(f'[v{i}]')
-    filters.append(f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,alimiter=limit=0.83:level=0")
+    filters.extend([
+        f"{''.join(labels)}amix=inputs={len(labels)}:duration=longest:normalize=0,apad=whole_dur={duration},asplit=2[speech][key]",
+        "[m][key]sidechaincompress=threshold=0.055:ratio=2.5:attack=18:release=330[bed]",
+        "[speech][bed]amix=inputs=2:normalize=0,alimiter=limit=0.83:level=0:latency=1"
+    ])
     sp.run(
         [ffmpeg, '-v', 'error', '-y'] + inputs + ['-filter_complex', ';'.join(filters), '-t', f'{duration:.2f}', '-ac', '2', '-ar', '44100', str(mix_wav)],
         check=True,
@@ -233,6 +302,8 @@ with tempfile.TemporaryDirectory() as tmp_str:
         )
         flow_frames = sorted(tmp.glob('fl*.jpg'))
 
+    if any(b.get('visualKind') == 'flow_reveal' for b in beats) and not flow_frames:
+        raise ValueError('Missing reveal frames; verify trim offset')
     reel_path = out_dir / 'reel.mp4'
     cover_path = out_dir / 'cover.jpg'
     proc = sp.Popen(
@@ -240,7 +311,7 @@ with tempfile.TemporaryDirectory() as tmp_str:
             ffmpeg, '-v', 'error', '-y',
             '-f', 'rawvideo', '-s', f'{W}x{H}', '-pix_fmt', 'rgb24', '-r', str(FPS), '-i', '-',
             '-i', str(mix_wav),
-            '-c:v', 'libx264', '-crf', '18', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
+            '-c:v', 'libx264', '-crf', '17', '-preset', 'veryfast', '-pix_fmt', 'yuv420p',
             '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart',
             str(reel_path),
         ],
@@ -248,7 +319,7 @@ with tempfile.TemporaryDirectory() as tmp_str:
     )
 
     total_frames = int(round(duration * FPS))
-    end_card_start = duration - 2.35
+    end_card_start = duration - 2.375
     cover_saved = False
 
     for fr in range(total_frames):
@@ -265,48 +336,72 @@ with tempfile.TemporaryDirectory() as tmp_str:
         prog = ease(dt / beat_len)
         kind = beat.get('visualKind', 'background')
 
-        if t >= end_card_start:
-            im = cover_crop(styled_im, 1.06 + 0.14 * ease((t - end_card_start) / 2.35), 0.5, 0.48)
+        if hybrid:
+            end = t >= end_card_start
+            frames = beat_video_frames[beat_idx]
+            if end:
+                im = hero('styled' if beats[-1]['visualKind']=='styled' else 'product').copy()
+            elif frames:
+                im = Image.open(frames[frame_index(dt,beat_len,len(frames),FPS)]).convert('RGB')
+            elif kind == 'background':
+                im = cover_crop(backdrops[beat_idx],1.01+.08*prog,.48+.04*prog,.5)
+            elif kind == 'macro':
+                x,y = cfg['focus']
+                im = cover_crop(product_im,1.27+.14*prog,x-.025+.05*prog,y+.05)
+            else:
+                im = cover_crop(hero(kind),1+.035*prog,.5,.44)
+            im.paste(shade,(0,0,W,H),mask)
+            d = ImageDraw.Draw(im)
+            if end:
+                draw_text(d,882,'W I N N I E E',23,theme,580)
+                draw_text(d,960,cfg['title'],68,cream,0)
+                draw_text(d,1042,cfg['tagline'],27,cream,460)
+            else:
+                top,bottom = beat['cards'][int(dt>=beat_len/2)]
+                draw_text(d,893,top,41,cream,520)
+                draw_text(d,970,bottom,68,theme,0)
+                draw_text(d,1074,'W I N N I E E',22,cream,560)
+        elif t >= end_card_start:
+            im = portrait('styled', 1)
             im = ImageEnhance.Brightness(im).enhance(0.94)
             im.paste(shade, (0, 0, W, H), mask)
             d = ImageDraw.Draw(im)
-            draw_text(d, 1020, 'W I N N I E E', 22, theme, 580)
-            draw_text(d, 1084, cfg.get('title', 'Winniee'), 54, cream, 0, limit=600)
-            draw_text(d, 1146, cfg.get('tagline', 'Preserved real botanicals in resin.'), 24, cream, 460, limit=590)
+            draw_text(d, 914, 'W I N N I E E', 22, theme, 580)
+            draw_text(d, 977, cfg.get('title', 'Winniee'), 54, cream, 0, limit=600)
+            draw_text(d, 1042, cfg.get('tagline', 'Preserved real botanicals in resin.'), 24, cream, 460, limit=590)
         else:
             b_frames = beat_video_frames[beat_idx] if beat_idx < len(beat_video_frames) else []
             if kind == 'flow_reveal' and flow_frames:
-                fi = min(len(flow_frames) - 1, int(dt * FPS))
+                fi = frame_index(dt, beat_len, len(flow_frames), FPS, reveal=True)
                 im = Image.open(flow_frames[fi]).convert('RGB')
             elif b_frames:
-                raw_fi = int(dt * FPS)
-                span = max(1, len(b_frames) - 1)
-                cycle = (raw_fi // span) % 2
-                fi = (span - (raw_fi % span)) if cycle == 1 else (raw_fi % len(b_frames))
+                fi = frame_index(dt, beat_len, len(b_frames), FPS)
                 im = Image.open(b_frames[fi]).convert('RGB')
             elif kind == 'product':
                 # Two-shot dynamic cut: wide push-in first half, macro botanical close-up second half.
                 if prog < 0.5:
-                    im = cover_crop(product_im, 1.05 + 0.25 * (prog * 2), 0.5, 0.52 - 0.04 * prog)
+                    im = portrait('product', prog*2)
                 else:
                     p2 = (prog - 0.5) * 2
                     im = cover_crop(product_im, 1.45 + 0.22 * p2, 0.46 + 0.08 * p2, 0.48)
             elif kind == 'styled':
-                im = cover_crop(styled_im, 1.04 + 0.24 * prog, 0.46 + 0.08 * prog, 0.52 - 0.04 * prog)
+                im = portrait('styled', prog)
             else:
                 bg_im = backdrops[beat_idx] if beat_idx < len(backdrops) else None
                 if bg_im is not None:
                     im = cover_crop(bg_im, 1.05 + 0.22 * prog, 0.47 + 0.06 * prog, 0.52 - 0.04 * prog)
                 else:
-                    im = cover_crop(styled_im if beat_idx % 2 else product_im, 1.15 + 0.25 * prog, 0.5, 0.5)
+                    # Abstract colour and texture before the reveal, never the whole item.
+                    detail = cover_crop(styled_im if beat_idx else product_im, 3.8 - .6*prog, .36+.24*prog, .5)
+                    im = Image.blend(editorial_backdrop(beat_idx,t), detail.filter(ImageFilter.GaussianBlur(12)), .68)
 
             im.paste(shade, (0, 0, W, H), mask)
             d = ImageDraw.Draw(im)
-            draw_text(d, 1026, beat.get('captionTop', ''), 32, cream, 520, limit=610)
-            draw_text(d, 1086 + 8 * (1 - ease(dt / 0.24)), beat.get('captionBottom', ''), 48, theme, 0, limit=610)
-            draw_text(d, 1152, 'W I N N I E E', 18, cream, 560)
+            draw_text(d, 914, beat.get('captionTop', ''), 32, cream, 520, limit=610)
+            draw_text(d, 977 + 18 * (1 - ease((dt-.08) / .26)), beat.get('captionBottom', ''), 48, theme, 0, limit=610)
+            draw_text(d, 1042, 'W I N N I E E', 18, cream, 560)
 
-        if not cover_saved and fr >= int(total_frames * 0.78):
+        if not cover_saved and ((kind=='product' and prog>=.45) if hybrid else fr >= round((starts[2] + .78 * (starts[3]-starts[2])) * FPS)):
             im.save(cover_path, quality=92)
             cover_saved = True
 
