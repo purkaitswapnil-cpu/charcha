@@ -106,3 +106,9 @@ test('unusable storyboard schema cannot enter a saved checkpoint', async (t) => 
     code: 'GEMINI_BUSY',
   });
 });
+test('parseAnswer extracts JSON wrapped in think tags or prose', async () => {
+  const { parseAnswer } = await import('../lib/flow/open-weights.mjs');
+  const wrapped = '<think>planning beats</think>\nHere is the JSON:\n```json\n{"ok":true,"title":"Blue"}\n```\nHope this helps!';
+  assert.deepEqual(await parseAnswer(wrapped, [], false), { ok: true, title: 'Blue' });
+  await assert.rejects(parseAnswer('no json here', [], false), /Invalid local JSON/);
+});
