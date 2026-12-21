@@ -176,7 +176,7 @@ def enqueue(ticket, turn, body):
 
 def receive(ticket, turn, expiry):
     partition = f'{ticket}:{turn}'
-    count = mail.get(partition=partition, timeout=max(1, min(20, expiry-time.time())))
+    count = mail.get(partition=partition, timeout=max(1, min(60, expiry-time.time())))
     if not 1 <= count <= 42:
         raise ValueError('bad turn')
     return json.loads(b''.join(mail.get(partition=partition, block=False) for _ in range(count)))
@@ -195,8 +195,10 @@ def exchange(payload, metadata):
                 return {'error':'invalid'}
             validate(nxt, os.environ)
         if not ledger.put(f'sent:{ticket}:{turn}', True, skip_if_exists=True):
-            return {'error':'duplicate'}
-        enqueue(ticket, turn, nxt)
+            if not (payload.get('close') and nxt is None):
+                return {'error':'duplicate'}
+        else:
+            enqueue(ticket, turn, nxt)
     if not payload.get('close'):
         try:
             return mail.get(partition=f'{ticket}:out:{turn}', timeout=6)

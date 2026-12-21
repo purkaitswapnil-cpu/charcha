@@ -223,3 +223,27 @@ test("no GPU POST when weights are missing or when a legacy service responds", a
   assert.equal(job.pausedProvider, "gemini-board");
   assert.deepEqual(requests.slice(1), [{ op: "board-ready" }]);
 });
+test("transient fetch failure during a read-only poll retries cleanly without dropping the Qwen session", async (t) => {
+  const { opts, replies } = fixture(t);
+  replies.push(analysis, draft, pass);
+  const origFetch = globalThis.fetch;
+  let injectedDrop = false;
+  let sentPending = false;
+  globalThis.fetch = async (url, options) => {
+    const body = JSON.parse(options.body);
+    if (!url.startsWith("https://gemini.invalid") && body.ticket && body.turn === 2 && !body.close) {
+      if (body.next && !sentPending) {
+        sentPending = true;
+        return Response.json({ pending: true });
+      }
+      if (!body.next && !injectedDrop) {
+        injectedDrop = true;
+        throw new TypeError("fetch failed");
+      }
+    }
+    return origFetch(url, options);
+  };
+  const job = await produceFacelessReel(opts);
+  assert.equal(injectedDrop, true);
+  assert.equal(job.pausedProvider, "storyboard");
+});
