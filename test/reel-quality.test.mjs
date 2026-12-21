@@ -72,3 +72,43 @@ test('strict mode never silently estimates music credit cost',async()=>{
  const {reserveMusicTrack}=await import('../lib/flow/credits.mjs');
  await assert.rejects(reserveMusicTrack({getByText(){return {count:async()=>0}}},{},'music',{cfg:{flowCreditGate:'strict'}}),/Cannot verify/);
 });
+
+test('faceless_render fits slightly long narration via gentle atempo and loops 22s music cleanly',()=>{
+ const renderDir=path.join(root,'long-render');
+ fs.mkdirSync(renderDir,{recursive:true});
+ const img=path.join(renderDir,'prod.png');
+ execFileSync(python(),['-c',`from PIL import Image; Image.new('RGB',(720,720),(180,120,90)).save(${JSON.stringify(img)})`]);
+ const clips=[];
+ for(let i=0;i<4;i++){
+  const wav=path.join(renderDir,`vo-${i}.wav`);
+  execFileSync(ffmpeg(),['-v','error','-y','-f','lavfi','-i','sine=frequency=440:duration=6.35','-ar','24000','-ac','1',wav]);
+  clips.push(wav);
+ }
+ const music=path.join(renderDir,'music22.wav');
+ execFileSync(ffmpeg(),['-v','error','-y','-f','lavfi','-i','sine=frequency=220:duration=22','-ar','44100','-ac','2',music]);
+ const manifest=path.join(renderDir,'manifest.json');
+ fs.writeFileSync(manifest,JSON.stringify({
+  outDir:renderDir,
+  ffmpeg:ffmpeg(),
+  style:'sunroom',
+  title:'Pressed Flower',
+  tagline:'Real petals in resin.',
+  beats:[
+   {durationSec:5,captionTop:'Line one',captionBottom:'Hook here',visualKind:'background'},
+   {durationSec:5,captionTop:'Line two',captionBottom:'Stakes rise',visualKind:'background'},
+   {durationSec:5,captionTop:'Line three',captionBottom:'The reveal',visualKind:'product'},
+   {durationSec:5,captionTop:'Line four',captionBottom:'Punchline',visualKind:'styled'},
+  ],
+  audioClips:clips,
+  backgroundImages:[],
+  beatVideos:[],
+  productImage:img,
+  styledImage:img,
+  musicPath:music,
+ }));
+ execFileSync(python(),['lib/flow/faceless_render.py',manifest],{timeout:90000});
+ const timing=JSON.parse(fs.readFileSync(path.join(renderDir,'timing.json'),'utf8'));
+ assert.ok(timing.seconds<=29,'rendered duration should fit within 29s');
+ assert.ok(timing.voiceTempo>1.0 && timing.voiceTempo<=1.12,'should use gentle atempo <= 1.12x');
+ assert.ok(fs.existsSync(path.join(renderDir,'reel.mp4')),'reel.mp4 should be produced');
+});

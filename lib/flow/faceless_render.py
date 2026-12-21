@@ -192,9 +192,22 @@ if music_path_raw:
             '-ar','44100','-ac','2',str(clean)], check=True)
     cfg['musicPath'] = str(clean)
 voice_lengths = [probe_duration(p) for p in audio_files]
-starts, duration = plan(beats, voice_lengths, onsets(ffmpeg, cfg.get('musicPath')), FPS)
+music_onsets = onsets(ffmpeg, cfg.get('musicPath'))
+voice_tempo = 1.0
+try:
+    starts, duration = plan(beats, voice_lengths, music_onsets, FPS)
+except ValueError as err:
+    if 'Narration too long' not in str(err):
+        raise
+    available = 28.4 - 2.375 - len(voice_lengths) * 0.45
+    needed = (sum(voice_lengths) / available) if available > 4.0 else 2.0
+    if needed > 1.12:
+        raise
+    voice_tempo = min(1.12, max(1.01, needed + 0.01))
+    fitted_lengths = [v / voice_tempo for v in voice_lengths]
+    starts, duration = plan(beats, fitted_lengths, music_onsets, FPS)
 voice_starts = [s + .12 for s in starts]
-(out_dir / 'timing.json').write_text(json.dumps(dict(cuts=starts, voices=voice_starts, seconds=duration)), 'utf8')
+(out_dir / 'timing.json').write_text(json.dumps(dict(cuts=starts, voices=voice_starts, seconds=duration, voiceTempo=round(voice_tempo, 4))), 'utf8')
 
 backdrops = []
 for b_path in cfg.get('backgroundImages', []):
@@ -243,14 +256,16 @@ with tempfile.TemporaryDirectory() as tmp_str:
         make_music_bed(music_path, duration, cfg.get('style', 'sunroom'))
 
     mix_wav = tmp / 'mix.wav'
-    if probe_duration(music_path) < duration - .03:
+    music_dur = probe_duration(music_path)
+    if music_dur < 15.0:
         raise ValueError('Music too short for this edit; select a full track')
-    inputs = ['-i', str(music_path)]
+    inputs = (['-stream_loop', '-1', '-i', str(music_path)] if music_dur < duration - .03 else ['-i', str(music_path)])
     filters = [
         f'[0:a]atrim=0:{duration:.2f},asetpts=PTS-STARTPTS,loudnorm=I=-25:TP=-3:LRA=9,aresample=44100,afade=t=in:st=0:d=0.35,afade=t=out:st={duration - 1.2:.2f}:d=1.15,apad=whole_dur={duration:.2f}[m]'
     ]
     labels = []
-    voice_eq = 'highpass=f=85,equalizer=f=300:t=q:w=1:g=-2,highshelf=f=5550:g=-4,loudnorm=I=-16:TP=-2:LRA=7,aresample=44100'
+    tempo_filter = f'atempo={voice_tempo:.4f},' if voice_tempo > 1.001 else ''
+    voice_eq = f'{tempo_filter}highpass=f=85,equalizer=f=300:t=q:w=1:g=-2,highshelf=f=5550:g=-4,loudnorm=I=-16:TP=-2:LRA=7,aresample=44100'
     for i, afile in enumerate(audio_files):
         inputs += ['-i', str(afile)]
         ms = round(voice_starts[i] * 1000)
@@ -321,6 +336,11 @@ with tempfile.TemporaryDirectory() as tmp_str:
     total_frames = int(round(duration * FPS))
     end_card_start = duration - 2.375
     cover_saved = False
+    transition_frames = 6
+    prev_section = None
+    last_frame = None
+    transition_from = None
+    transition_step = 0
 
     for fr in range(total_frames):
         t = fr / FPS
@@ -335,6 +355,11 @@ with tempfile.TemporaryDirectory() as tmp_str:
         beat_len = max(0.5, beat_end - beat_start)
         prog = ease(dt / beat_len)
         kind = beat.get('visualKind', 'background')
+        section_key = ('end', -1) if t >= end_card_start else ('beat', beat_idx)
+        if prev_section is not None and section_key != prev_section and last_frame is not None:
+            transition_from = last_frame
+            transition_step = 1
+        prev_section = section_key
 
         if hybrid:
             end = t >= end_card_start
@@ -401,11 +426,21 @@ with tempfile.TemporaryDirectory() as tmp_str:
             draw_text(d, 977 + 18 * (1 - ease((dt-.08) / .26)), beat.get('captionBottom', ''), 48, theme, 0, limit=610)
             draw_text(d, 1042, 'W I N N I E E', 18, cream, 560)
 
+        out_frame = im
+        if transition_from is not None and 0 < transition_step <= transition_frames:
+            alpha = ease(transition_step / (transition_frames + 1))
+            out_frame = Image.blend(transition_from, im, alpha)
+            transition_step += 1
+            if transition_step > transition_frames:
+                transition_from = None
+                transition_step = 0
+        last_frame = im
+
         if not cover_saved and ((kind=='product' and prog>=.45) if hybrid else fr >= round((starts[2] + .78 * (starts[3]-starts[2])) * FPS)):
-            im.save(cover_path, quality=92)
+            out_frame.save(cover_path, quality=92)
             cover_saved = True
 
-        proc.stdin.write(im.tobytes())
+        proc.stdin.write(out_frame.tobytes())
 
     proc.stdin.close()
     if proc.wait() != 0:
