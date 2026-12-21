@@ -1,5 +1,10 @@
 @echo off
-title Chrome for Google Flow & Flow Music (CDP :9222)
+title Chrome for Google Flow ^& Flow Music (CDP :9222)
+curl.exe -sf http://127.0.0.1:9222/json/version >nul 2>&1
+if %ERRORLEVEL% EQU 0 (
+  echo Chrome CDP is already running on http://127.0.0.1:9222 .
+  exit /b 0
+)
 set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME_EXE%" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME_EXE%" set "CHROME_EXE=%LocalAppData%\Google\Chrome\Application\chrome.exe"

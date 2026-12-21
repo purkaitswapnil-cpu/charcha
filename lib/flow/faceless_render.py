@@ -279,7 +279,10 @@ with tempfile.TemporaryDirectory() as tmp_str:
                 fi = min(len(flow_frames) - 1, int(dt * FPS))
                 im = Image.open(flow_frames[fi]).convert('RGB')
             elif b_frames:
-                fi = int(dt * FPS) % len(b_frames)
+                raw_fi = int(dt * FPS)
+                span = max(1, len(b_frames) - 1)
+                cycle = (raw_fi // span) % 2
+                fi = (span - (raw_fi % span)) if cycle == 1 else (raw_fi % len(b_frames))
                 im = Image.open(b_frames[fi]).convert('RGB')
             elif kind == 'product':
                 # Two-shot dynamic cut: wide push-in first half, macro botanical close-up second half.
