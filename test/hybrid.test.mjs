@@ -228,19 +228,64 @@ test("hybrid mode rejects 0-background boards and combines stock background with
     },
     videoQcFn: async () => ({ passed: true, score: 95 }),
   });
+  const earlyReveal = validateBoard({
+    ...board,
+    format: "metaphor",
+    jewellery: piece,
+    hook: board.beats[0].lineHindi,
+    beats: ["product", "background", "styled", "macro"].map((visualKind, i) => ({
+      ...board.beats[i],
+      visualKind,
+    })),
+  });
+  assert.ok(earlyReveal.some((e) => /Beat 1|beat 3/i.test(e)), `Expected Beat-1 full product spoiler rejection, got: ${earlyReveal}`);
+
   assert.ok(capturedFlowJob, "Expected Flow renderer to be called for the single product video");
   assert.equal(capturedFlowJob.script.scenes.length, 1);
   assert.equal(capturedFlowJob.script.scenes[0].useProductImage, true);
   assert.match(capturedFlowJob.script.scenes[0].visualPrompt, /inspect flower/i);
+  assert.equal(job.script.beats[2].visualKind, "flow_reveal", "Beat 3 must persist flow_reveal in saved job script");
   assert.equal(job.status, "awaiting_human_review", JSON.stringify(job.technicalQc));
   assert.ok(fs.existsSync(job.reelPath));
   assert.ok(fs.existsSync(job.coverPath));
 });
 
-test('stock adapters keep eligible vertical files and correct photo attribution',async()=>{
+test('stock adapters keep eligible vertical files (4.5s+), prioritize videos first, and reject <86 mediocre stock',async()=>{
  const read=body=>async()=>JSON.stringify(body);
- const videos=await searchStock('pixabay','flower',true,'fake',read({hits:[{id:12,duration:9,videos:{medium:{url:'vertical',width:720,height:1280}}},{id:13,duration:9,videos:{large:{url:'wide',width:1280,height:720}}}]}));
+ const videos=await searchStock('pixabay','flower',true,'fake',read({hits:[{id:12,duration:5,videos:{medium:{url:'vertical',width:720,height:1280}}},{id:13,duration:9,videos:{large:{url:'wide',width:1280,height:720}}}]}));
  assert.deepEqual(videos.map(x=>x.asset),['vertical']);
  const photos=await searchStock('unsplash','flower',false,'fake',read({results:[{id:'123',width:1800,urls:{regular:'photo'},user:{name:'author'},links:{download_location:'tracking',html:'page'}}]}));
  assert.equal(photos[0].creator,'author');assert.equal(photos[0].tracking,'tracking');
+
+ const { sourceBoard } = await import('../lib/flow/stock.mjs');
+ const searchOrder = [];
+ await assert.rejects(
+   sourceBoard({
+     job: { id: 'mediocre', outDir: path.join(root, 'mediocre'), hybridFallback: 'hold' },
+     script: { beats: [{ visualKind: 'background', action: 'ocean waves', lineHindi: 'नीला समंदर', queries: ['aqua waves', 'blue sea'] }] },
+     brief: { details: 'aqua bead necklace' },
+     product: piece.photos[0].src,
+     recent: [],
+     keys: { pixabay: 'fake' },
+     onProgress: () => {},
+     save: () => {},
+     search: async (p, q, v) => {
+       searchOrder.push(`${q}:${v ? 'video' : 'photo'}`);
+       return v ? [] : [{ id: `px-${q}`, provider: p }];
+     },
+     download: async (c, dir, i) => {
+       const file = path.join(dir, `${i}.jpg`);
+       fs.copyFileSync(piece.photos[0].src, file);
+       return file;
+     },
+     ask: async () => ({
+       rows: [
+         { index: 0, safe: true, scores: [8, 8, 8, 8, 8, 8, 8], why: 'mediocre generic wood table' },
+         { index: 1, safe: true, scores: [8, 8, 8, 8, 8, 8, 8], why: 'mediocre generic shadow' },
+       ],
+     }),
+   }),
+   /No stock match above threshold/,
+ );
+ assert.deepEqual(searchOrder.slice(0, 2), ['aqua waves:video', 'blue sea:video']);
 });

@@ -363,18 +363,20 @@ with tempfile.TemporaryDirectory() as tmp_str:
             end = t >= end_card_start
             frames = beat_video_frames[beat_idx]
             if end:
-                im = hero('styled' if beats[-1]['visualKind']=='styled' else 'product').copy()
+                end_prog = ease((t - end_card_start) / 2.375)
+                im = cover_crop(hero('styled' if beats[-1]['visualKind']=='styled' else 'product'), 1.02 + .06 * end_prog, .5, .45 - .02 * end_prog)
             elif kind == 'flow_reveal' and flow_frames:
                 im = Image.open(flow_frames[frame_index(dt, beat_len, len(flow_frames), FPS, reveal=True)]).convert('RGB')
             elif frames:
                 im = Image.open(frames[frame_index(dt,beat_len,len(frames),FPS)]).convert('RGB')
             elif kind == 'background':
-                im = cover_crop(backdrops[beat_idx],1.01+.08*prog,.48+.04*prog,.5)
+                pan_dir = 1 if beat_idx % 2 == 0 else -1
+                im = cover_crop(backdrops[beat_idx], 1.04 + .13 * prog, .5 - .035 * pan_dir + .07 * pan_dir * prog, .51 - .03 * prog)
             elif kind == 'macro':
                 x,y = cfg['focus']
                 im = cover_crop(product_im,1.27+.14*prog,x-.025+.05*prog,y+.05)
             else:
-                im = cover_crop(hero(kind),1+.035*prog,.5,.44)
+                im = cover_crop(hero(kind), 1.02 + .08 * prog, .5, .45 - .02 * prog)
             im.paste(shade,(0,0,W,H),mask)
             d = ImageDraw.Draw(im)
             if end:
