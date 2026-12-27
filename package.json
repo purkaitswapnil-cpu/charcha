@@ -16,6 +16,7 @@
     "flow:login": "node lib/flow/daemon.mjs login",
     "flow:faceless": "node lib/flow/daemon.mjs faceless",
     "flow:resume": "node lib/flow/daemon.mjs resume",
+    "flow:delete": "node lib/flow/daemon.mjs delete",
     "flow:music": "node lib/flow/daemon.mjs music",
     "flow:daily": "node lib/flow/daemon.mjs daily",
     "flow:check": "node lib/flow/daemon.mjs check",

@@ -267,6 +267,16 @@ test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit 
     const published = await publishApprovedReel(job.id, { explicitUserApproval: true, publishFn: fakePublish });
     assert.equal(publishCalls, 1);
     assert.equal(published.status, 'posted');
+
+    // Verify POST flow/delete removes both job JSON and output media directory, and blocks invalid/missing IDs.
+    await assert.rejects(() => FLOW_API['POST flow/delete']({ id: '../escape' }), /invalid job id/i);
+    const jobOut = job.outDir;
+    assert.ok(fs.existsSync(jobOut));
+    const delRes = await FLOW_API['POST flow/delete']({ id: job.id });
+    assert.equal(delRes.deleted, true);
+    assert.equal(getJob(job.id), null);
+    assert.equal(fs.existsSync(jobOut), false);
+    await assert.rejects(() => FLOW_API['POST flow/delete']({ id: job.id }), /job not found/i);
   });
 });
 
