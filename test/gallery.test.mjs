@@ -83,6 +83,11 @@ test('Studio approval, playback, ranges and review reversal without restart', as
   await rate('approve');
   await rate('reject');
   assert.equal((await get(url, { method: 'HEAD' })).status, 404);
+  await rate('approve');
+  assert.equal((await list()).length, 1);
+  await FLOW_API['POST flow/delete']({ id });
+  assert.deepEqual(await list(), []);
+  assert.equal((await get(url)).status, 404);
 });
 
 test('Telegram final approval survives manual posting; rejection removes access', async (t) => {

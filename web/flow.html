@@ -21,6 +21,7 @@
   input[type="search"], input[type="text"], select, textarea { font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); }
   .btn { border: 0; background: var(--accent); color: #fff; padding: 9px 14px; border-radius: 10px; cursor: pointer; font: inherit; font-weight: 600; font-size: 13px; }
   .btn.ghost { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+  .btn.danger { background: #fff5f5; color: #a50927; border: 1px solid #f0c2c9; }
   .btn.heart { background: var(--heart); }
   .btn:disabled { opacity: 0.5; cursor: not-allowed; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 14px; }
@@ -467,6 +468,7 @@ $('#createBtn').addEventListener('click', async () => {
     const scenes = j.script.scenes.map((s) => `Scene ${s.sceneNumber} (${s.characters.join(', ')}${s.useProductImage ? ' + Product' : ''}):\n${s.dialogueHindi}\n[Flow prompt] ${s.visualPrompt}`).join('\n\n');
     $('#draftResult').innerHTML = `<pre class="preview"><strong>${j.script.title}</strong> (${j.canon ? 'Canon Serial' : 'Standalone'})\n${rev}\n\n${scenes}\n\nCaption:\n${j.script.caption}</pre>`;
     toast('Draft ready! Check Telegram to approve.');
+    await loadStudioState();
   } catch (err) {
     toast(err.message);
   } finally {
@@ -483,6 +485,27 @@ $('#renderLocal').onclick=async()=>{
     await loadStudioState();
   } catch(e){$('#localNote').textContent=e.message} finally {btn.disabled=false}
 };
+function makeDeleteBtn(job, extraCss='font-size:12px;padding:6px 10px;margin:8px 0 0 6px') {
+  const del=document.createElement('button');
+  del.type='button';
+  del.className='btn danger';
+  del.style.cssText=extraCss;
+  del.textContent='Delete';
+  del.onclick=async()=>{
+    const label=job.script?.title || job.id;
+    if(!confirm(`Delete "${label}" and its video files?`))return;
+    del.disabled=true;
+    try{
+      await api('/api/flow/delete',{body:{id:job.id}});
+      toast(`Deleted "${label}"`);
+      await loadStudioState();
+    }catch(err){
+      toast(err.message);
+      del.disabled=false;
+    }
+  };
+  return del;
+}
 function showFilms(data) {
   const b=data.budget;
   $('#creditLine').textContent=`Today ${b.today}/${b.daily} · Month ${b.month}/${b.monthly} · Reserve ${b.reserve} · Max ${b.perScene}/scene`;
@@ -490,34 +513,50 @@ function showFilms(data) {
   sel.replaceChildren(new Option('No opener',''),...data.hooks.map(h=>new Option(h.name,h.id)));
   if(data.hooks.some(h=>h.id===prev))sel.value=prev;
   const films=$('#films');films.replaceChildren();
-  for(const job of data.jobs.filter(j=>j.kind==='local' && j.reelPath)){
+  for(const job of data.jobs.filter(j=>j.kind==='local')){
     const card=document.createElement('article');card.className='study';
-    const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';
-    vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;vid.poster=`/out/flow/${job.id}/cover.jpg`;
-    const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.style || 'local'} · ${job.status.replaceAll('_',' ')}`;
-    const save=document.createElement('a');
-    save.href=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
-    save.download=`${job.id}.mp4`;
-    save.className='btn ghost';
-    save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin-top:8px';
-    save.textContent='Download MP4';
-    label.append(document.createElement('br'),save);card.append(vid,label);films.append(card);
-  }
-  const flowGrid=$('#flowJobs');
-  if(flowGrid){
-    flowGrid.replaceChildren();
-    for(const job of data.jobs.filter(j=>j.kind!=='faceless' && j.kind!=='local' && j.reelPath)){
-      const card=document.createElement('article');card.className='study';
+    if(job.reelPath){
       const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';
-      vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;
-      const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.canon?'Canon Serial':'Standalone'} · ${job.status.replaceAll('_',' ')}`;
+      vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;vid.poster=`/out/flow/${job.id}/cover.jpg`;
+      card.append(vid);
+    }
+    const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.style || 'local'} · ${job.status.replaceAll('_',' ')}`;
+    label.append(document.createElement('br'));
+    if(job.reelPath){
       const save=document.createElement('a');
       save.href=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
       save.download=`${job.id}.mp4`;
       save.className='btn ghost';
-      save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin-top:8px';
+      save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin:8px 6px 0 0';
       save.textContent='Download MP4';
-      label.append(document.createElement('br'),save);card.append(vid,label);flowGrid.append(card);
+      label.append(save);
+    }
+    label.append(makeDeleteBtn(job,'font-size:12px;padding:6px 10px;margin-top:8px'));
+    card.append(label);films.append(card);
+  }
+  const flowGrid=$('#flowJobs');
+  if(flowGrid){
+    flowGrid.replaceChildren();
+    for(const job of data.jobs.filter(j=>j.kind!=='faceless' && j.kind!=='local')){
+      const card=document.createElement('article');card.className='study';
+      if(job.reelPath){
+        const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';
+        vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;
+        card.append(vid);
+      }
+      const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.canon?'Canon Serial':'Standalone'} · ${job.status.replaceAll('_',' ')}`;
+      label.append(document.createElement('br'));
+      if(job.reelPath){
+        const save=document.createElement('a');
+        save.href=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
+        save.download=`${job.id}.mp4`;
+        save.className='btn ghost';
+        save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin:8px 6px 0 0';
+        save.textContent='Download MP4';
+        label.append(save);
+      }
+      label.append(makeDeleteBtn(job,'font-size:12px;padding:6px 10px;margin-top:8px'));
+      card.append(label);flowGrid.append(card);
     }
   }
   if(data.demo){$('#localReview').disabled=true;$('#localReview').checked=false;$('#localNote').textContent='Sandbox preview · local renders only. No publishing.'}
@@ -691,6 +730,7 @@ function showFaceless(data) {
         } catch (err) { toast(err.message); pubBtn.disabled = false; }
       };
       body.append(pubBtn);
+      body.append(makeDeleteBtn(job, 'font-size:12px;padding:6px 10px;margin:0 0 8px 6px'));
 
       const form = document.createElement('div');
       form.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;padding-top:8px;border-top:1px solid var(--line)';
@@ -719,6 +759,8 @@ function showFaceless(data) {
       };
       form.append(scoreIn, decSel, noteIn, saveBtn);
       body.append(form);
+    } else {
+      body.append(makeDeleteBtn(job, 'font-size:12px;padding:6px 10px;margin-top:8px'));
     }
     card.append(body);
     grid.append(card);

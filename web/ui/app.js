@@ -25,6 +25,12 @@ const top = (title, ...right) => h('header', { class: 'top' }, h('h1', {}, title
 const S = () => app.state.settings;
 const good = (it) => !it.problems.some((p) => p.stop);
 
+const dropItem = (it, el) => confirm(`Delete "${it.name}"?`) && tryIt(async () => {
+  for (const v of document.querySelectorAll('main video')) v.pause();
+  await post('delete', { id: it.id });
+  await app.refresh();
+}, el);
+
 /* ------------------------------ today ------------------------------ */
 
 function card(it) {
@@ -44,7 +50,8 @@ function card(it) {
       it.ready && it.made?.files?.length ? h('a', { class: 'btn ic', href: `${fileAt(it, it.made.files[0])}&save=winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, download: `winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, title: 'Download', 'aria-label': 'Download' }, icon('down')) : null,
       it.caption ? btn('', 'copy', () => copy(it.caption), '', { name: 'Copy caption' }) : null,
       btn('', 'phone', (e) => toPhone([it.id], e.currentTarget), '', { name: 'Send to phone', disabled: !good(it) }),
-      it.status === 'posted' ? null : btn('Posted', null, (e) => tryIt(() => post('item', { id: it.id, patch: { status: 'posted' } }), e.currentTarget))));
+      it.status === 'posted' ? null : btn('Posted', null, (e) => tryIt(() => post('item', { id: it.id, patch: { status: 'posted' } }), e.currentTarget)),
+      btn('', 'trash', (e) => dropItem(it, e.currentTarget), 'warn', { name: 'Delete' })));
 }
 function today() {
   const t = app.state.today;
@@ -73,7 +80,8 @@ function gallery() {
   if (!done.length) return [top('Gallery'), h('div', { class: 'card empty' }, h('h2', {}, 'Nothing made yet'), btn('Make the week', 'spark', () => { post('make-week'); toast('Making the week…'); }, 'go'))];
   const under = (it, extra) => h('figcaption', {}, h('div', {}, h('button', { class: 'nm', onclick: () => openEditor(it.id) }, it.name), h('div', { class: 'soft' }, [style(it.look)?.name, extra, dayMonth(it.date)].filter(Boolean).join(' · '))),
     btn('', 'plus', () => makeMore({ kind: it.kind, format: it.format, look: it.look ?? 'brand' }), '', { name: 'More like this' }),
-    h('a', { class: 'btn ic', href: `${fileOf(it, it.made.files[0])}&save=winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, download: `winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, title: 'Download', 'aria-label': 'Save' }, icon('down')));
+    h('a', { class: 'btn ic', href: `${fileOf(it, it.made.files[0])}&save=winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, download: `winniee-${it.date}-${it.format}.${it.made.files[0].split('.').pop()}`, title: 'Download', 'aria-label': 'Save' }, icon('down')),
+    btn('', 'trash', (e) => dropItem(it, e.currentTarget), 'warn', { name: 'Delete' }));
   const reel = (it) => {
     const v = h('video', { src: fileOf(it, 'reel.mp4'), poster: fileOf(it, 'cover.jpg'), playsInline: true, loop: true, preload: 'none', onplay: () => { for (const o of document.querySelectorAll('main video')) if (o !== v) o.pause(); } });
     const b = h('button', { class: 'go', 'aria-label': `Play ${it.name}`, onclick: () => { v.controls = true; b.remove(); v.play(); } }, h('span', { class: 'play' }, icon('play')));

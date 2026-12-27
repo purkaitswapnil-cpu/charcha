@@ -91,7 +91,7 @@ function saveSoon() {
 async function saveNow(extra = {}) {
   clearTimeout(saving);
   saving = null;
-  if (!E) return;
+  if (!E || E.gone) return;
   const e = E, patch = { ...extra };
   if (e.dirty) patch.doc = structuredClone(e.doc);
   if (!Object.keys(patch).length) return;
@@ -626,6 +626,11 @@ function watch() {
     h('video', { src, controls: true, autoplay: true, loop: true, playsInline: true }),
     h('div', { class: 'row' },
       h('a', { class: 'btn go', href: `${src}&save=${name}`, download: name }, icon('down'), 'Download MP4'),
+      btn('Delete', 'trash', async (e) => {
+        if (!confirm('Delete this reel?')) return;
+        const ok = await tryIt(async () => { E.dirty = false; await post('delete', { id: E.id }); return true; }, e.currentTarget);
+        if (ok) { E.gone = true; d.close(); api.close(); }
+      }, 'warn'),
       btn('Close', 'x', () => d.close()))));
   d.onclose = () => { d.replaceChildren(); d.onclose = null; };
   if (!d.open) d.showModal();
