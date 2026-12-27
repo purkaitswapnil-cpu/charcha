@@ -32,7 +32,8 @@ function serve(req, res) {
     "default-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   );
   if (!['GET', 'HEAD'].includes(req.method)) return res.writeHead(405, { Allow: 'GET, HEAD' }).end();
-  const route = req.url.split('?')[0];
+  const parsedUrl = new URL(req.url, 'http://127.0.0.1');
+  const route = parsedUrl.pathname;
   if (route === '/favicon.ico') return res.writeHead(204).end();
   if (assets.has(route)) {
     const { type, body } = assets.get(route);
@@ -45,12 +46,21 @@ function serve(req, res) {
   const match = /^\/media\/([^/]+)\.mp4$/.exec(route);
   const reel = match && openReel(match[1]);
   if (!reel) return res.writeHead(404).end();
-  const { size, fd } = reel;
+  const { size, fd, info } = reel;
   const bounds = range(req.headers.range, size);
   res.setHeader('Accept-Ranges', 'bytes');
   if (!bounds) {
     fs.closeSync(fd);
     return res.writeHead(416, { 'Content-Range': `bytes */${size}` }).end();
+  }
+  if (parsedUrl.searchParams.get('download') === '1') {
+    const slug = String(info?.title || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 40);
+    const filename = slug ? `winniee-${slug}-${info.id}.mp4` : `${info.id}.mp4`;
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   }
   const [start, end] = bounds;
   if (req.headers.range) res.setHeader('Content-Range', `bytes ${start}-${end}/${size}`);

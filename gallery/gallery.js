@@ -4,6 +4,15 @@ const dialog = $('dialog'),
   grid = $('#grid');
 const selected = () => new URL(location.href).searchParams.get('reel');
 const src = (id) => `media/${id}.mp4`;
+const downloadHref = (id) => `${src(id)}?download=1`;
+const downloadName = (item) => {
+  const slug = String(item?.title || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return slug ? `winniee-${slug}-${item.id}.mp4` : `${item.id}.mp4`;
+};
 let reels = [],
   active,
   fetching = false;
@@ -25,9 +34,14 @@ function draw() {
   $('#count').textContent = reels.length ? `${reels.length} reel${reels.length === 1 ? '' : 's'}` : '';
   $('label').hidden = reels.length < 2;
   for (const item of $('select').selectedIndex ? [...reels].reverse() : reels) {
-    const tile = $('template').content.firstElementChild.cloneNode(true);
+    const card = $('template').content.firstElementChild.cloneNode(true);
+    const tile = card.querySelector('.tile');
+    const save = card.querySelector('.save');
     tile.querySelector('strong').textContent = item.title;
     if (item.product !== item.title) tile.querySelector('.product').textContent = item.product;
+    save.href = downloadHref(item.id);
+    save.download = downloadName(item);
+    save.setAttribute('aria-label', `Download ${item.title} MP4`);
     const preview = tile.querySelector('video');
     preview.dataset.src = `${src(item.id)}#t=0.1`;
     preview.onloadedmetadata = () => {
@@ -40,7 +54,7 @@ function draw() {
       history.pushState({ gallery: true }, '', `?reel=${item.id}`);
       showSelection(true);
     };
-    grid.append(tile);
+    grid.append(card);
     previews.observe(preview);
   }
 }
@@ -67,6 +81,9 @@ function showSelection(play = false) {
   $('#title').textContent = item.title;
   $('#piece').textContent = item.product === item.title ? '' : item.product;
   $('#caption').textContent = item.caption;
+  const dl = $('#download');
+  dl.href = downloadHref(item.id);
+  dl.download = downloadName(item);
   if (active === item.id) return;
   active = item.id;
   $('#feedback').textContent = $('#error').textContent = '';

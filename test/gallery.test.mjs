@@ -57,7 +57,15 @@ test('Studio approval, playback, ranges and review reversal without restart', as
   assert.deepEqual(await list(), [{ id, title: 'Fern', product: 'Studs', caption: 'फूल' }]);
   const full = await get(url);
   assert.match(full.headers.get('cache-control'), /no-store/);
+  assert.equal(full.headers.get('content-disposition'), null);
   assert.deepEqual(Buffer.from(await full.arrayBuffer()), video);
+  const dl = await get(`${url}?download=1`);
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get('content-disposition'), `attachment; filename="winniee-fern-${id}.mp4"`);
+  assert.deepEqual(Buffer.from(await dl.arrayBuffer()), video);
+  const html = await (await get('/')).text();
+  assert.match(html, /id="download"/);
+  assert.match(html, /Download MP4/);
   for (const [range, start, end] of [
     ['0-1', 0, 1],
     ['10-', 10, video.length - 1],

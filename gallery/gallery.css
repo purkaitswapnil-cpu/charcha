@@ -26,7 +26,7 @@ header {
   border-bottom: 1px solid #dfdccf;
   padding: 17px;
 }
-a {
+header a {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -106,9 +106,31 @@ strong {
   gap: 36px 20px;
   align-items: start;
 }
+.card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
 .tile {
+  width: 100%;
   text-align: left;
   overflow-wrap: anywhere;
+}
+.save {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 5px 14px;
+  border: 1px solid #c9c3b2;
+  border-radius: 40px;
+  color: #173d35;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+.save:hover {
+  background: #173d35;
+  border-color: #173d35;
+  color: white;
 }
 .frame {
   display: block;
@@ -227,21 +249,35 @@ h2 {
 #caption {
   white-space: pre-line;
 }
-#share,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+#download,
 #retry {
   background: #173d35;
   color: white;
   border-radius: 40px;
-  padding: 11px 24px;
+  padding: 11px 22px;
+  text-decoration: none;
+  display: inline-block;
+}
+#share {
+  border: 1px solid #173d35;
+  color: #173d35;
+  border-radius: 40px;
+  padding: 10px 20px;
 }
 #feedback,
 input {
-  margin-left: 10px;
+  display: block;
+  margin-top: 10px;
   font-size: 14px;
 }
 input {
   width: 94%;
-  margin-top: 12px;
 }
 @media (max-width: 900px) {
   #grid {

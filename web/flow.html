@@ -229,6 +229,7 @@
 
       <button class="btn" id="createBtn">Generate Draft &amp; Run AI Review</button>
       <div id="draftResult" style="margin-top:16px"></div>
+      <div id="flowJobs" class="studies" style="margin-top:16px"></div>
     </div>
   </section>
 
@@ -491,11 +492,33 @@ function showFilms(data) {
   const films=$('#films');films.replaceChildren();
   for(const job of data.jobs.filter(j=>j.kind==='local' && j.reelPath)){
     const card=document.createElement('article');card.className='study';
-    const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='none';
-    vid.src=`/out/flow/${job.id}/reel.mp4`;vid.poster=`/out/flow/${job.id}/cover.jpg`;
-    const label=document.createElement('div');label.textContent=`${job.script.title} · ${job.style} · ${job.status.replaceAll('_',' ')}`;
-    const save=document.createElement('a');save.href=vid.src;save.download=job.id+'.mp4';save.textContent='Download MP4';
+    const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';
+    vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;vid.poster=`/out/flow/${job.id}/cover.jpg`;
+    const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.style || 'local'} · ${job.status.replaceAll('_',' ')}`;
+    const save=document.createElement('a');
+    save.href=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
+    save.download=`${job.id}.mp4`;
+    save.className='btn ghost';
+    save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin-top:8px';
+    save.textContent='Download MP4';
     label.append(document.createElement('br'),save);card.append(vid,label);films.append(card);
+  }
+  const flowGrid=$('#flowJobs');
+  if(flowGrid){
+    flowGrid.replaceChildren();
+    for(const job of data.jobs.filter(j=>j.kind!=='faceless' && j.kind!=='local' && j.reelPath)){
+      const card=document.createElement('article');card.className='study';
+      const vid=document.createElement('video');vid.controls=true;vid.playsInline=true;vid.preload='metadata';
+      vid.src=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}`;
+      const label=document.createElement('div');label.textContent=`${job.script?.title || job.id} · ${job.canon?'Canon Serial':'Standalone'} · ${job.status.replaceAll('_',' ')}`;
+      const save=document.createElement('a');
+      save.href=`/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
+      save.download=`${job.id}.mp4`;
+      save.className='btn ghost';
+      save.style.cssText='display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin-top:8px';
+      save.textContent='Download MP4';
+      label.append(document.createElement('br'),save);card.append(vid,label);flowGrid.append(card);
+    }
   }
   if(data.demo){$('#localReview').disabled=true;$('#localReview').checked=false;$('#localNote').textContent='Sandbox preview · local renders only. No publishing.'}
   showFaceless(data);
@@ -646,6 +669,7 @@ function showFaceless(data) {
     if (job.reelPath) {
       const dl = document.createElement('a');
       dl.href = `/api/flow/reel-video?id=${encodeURIComponent(job.id)}&download=1`;
+      dl.download = `${job.id}.mp4`;
       dl.className = 'btn ghost';
       dl.style.cssText = 'display:inline-block;text-decoration:none;font-size:12px;padding:6px 10px;margin:0 6px 8px 0';
       dl.textContent = 'Download MP4';

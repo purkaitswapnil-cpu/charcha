@@ -621,7 +621,12 @@ function paintTop() {
 /** The finished reel, with its music. */
 function watch() {
   const d = document.getElementById('small'), src = `/out/${E.id.replace(/[^a-z0-9-]/gi, '_')}/reel.mp4?${E.it.made.stamp}`;
-  d.replaceChildren(h('div', { class: 'watch' }, h('video', { src, controls: true, autoplay: true, loop: true, playsInline: true }), btn('Close', 'x', () => d.close())));
+  const name = `winniee-${E.it.date}-${E.it.format}.mp4`;
+  d.replaceChildren(h('div', { class: 'watch' },
+    h('video', { src, controls: true, autoplay: true, loop: true, playsInline: true }),
+    h('div', { class: 'row' },
+      h('a', { class: 'btn go', href: `${src}&save=${name}`, download: name }, icon('down'), 'Download MP4'),
+      btn('Close', 'x', () => d.close()))));
   d.onclose = () => { d.replaceChildren(); d.onclose = null; };
   if (!d.open) d.showModal();
 }
