@@ -202,8 +202,48 @@ test('shortlist faceless pipeline renders a 720x1280 MP4 offline without Replit 
     });
     assert.equal(statusCode, 200);
     assert.equal(headersOut['content-type'], 'video/mp4');
+    assert.equal(headersOut['accept-ranges'], 'bytes');
     assert.match(headersOut['content-disposition'], /attachment; filename="flow-/);
-    assert.ok(Buffer.concat(chunks).length > 10000);
+    const fullBytes = Buffer.concat(chunks);
+    assert.ok(fullBytes.length > 10000);
+    assert.equal(headersOut['content-length'], fullBytes.length);
+
+    // Verify byte-range (206) and HEAD support for native browser <video> seeking & download controls.
+    const rangeHeaders = {};
+    let rangeStatus = 0;
+    const rangeChunks = [];
+    await new Promise((resolve) => {
+      import('node:stream').then(({ PassThrough }) => {
+        const pt = new PassThrough();
+        pt.writeHead = (code, headers) => { rangeStatus = code; Object.assign(rangeHeaders, headers || {}); };
+        pt.on('data', (c) => rangeChunks.push(c));
+        pt.on('end', resolve);
+        serveReelVideo(new URL(`http://localhost:4848/api/flow/reel-video?id=${job.id}`), pt, {
+          method: 'GET',
+          headers: { range: 'bytes=0-15' },
+        });
+      });
+    });
+    assert.equal(rangeStatus, 206);
+    assert.equal(rangeHeaders['content-range'], `bytes 0-15/${fullBytes.length}`);
+    assert.equal(rangeHeaders['content-length'], 16);
+    assert.deepEqual(Buffer.concat(rangeChunks), fullBytes.subarray(0, 16));
+
+    let headStatus = 0;
+    const headHeaders = {};
+    let headEnded = false;
+    serveReelVideo(
+      new URL(`http://localhost:4848/api/flow/reel-video?id=${job.id}&download=1`),
+      {
+        writeHead(code, headers) { headStatus = code; Object.assign(headHeaders, headers || {}); return this; },
+        end() { headEnded = true; },
+      },
+      { method: 'HEAD', headers: {} },
+    );
+    assert.equal(headStatus, 200);
+    assert.equal(headEnded, true);
+    assert.equal(headHeaders['content-length'], fullBytes.length);
+    assert.match(headHeaders['content-disposition'], /attachment; filename="flow-/);
 
     // Verify Instagram publishing is strictly blocked before human approval AND without explicit confirmation.
     let publishCalls = 0;

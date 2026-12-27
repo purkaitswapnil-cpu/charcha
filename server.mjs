@@ -660,7 +660,7 @@ const server = http.createServer(async (req, res) => {
   if (!url.pathname.startsWith('/api/')) return serveFile(url, req, res).catch((e) => { console.error(url.pathname, e.message); if (!res.headersSent) res.writeHead(500).end(); });
   if (req.method === 'GET' && url.pathname === '/api/flow/character-image') return void serveCharacterImage(url, res);
   if (req.method === 'GET' && url.pathname === '/api/flow/hook-video') return void serveHookVideo(url, res);
-  if (req.method === 'GET' && url.pathname === '/api/flow/reel-video') return void serveReelVideo(url, res);
+  if (['GET', 'HEAD'].includes(req.method) && url.pathname === '/api/flow/reel-video') return void serveReelVideo(url, res, req);
   if (req.method === 'GET' && url.pathname === '/api/flow/music-audio') return void serveMusicAudio(url, res);
   if (req.method === 'POST' && ['/api/real', '/api/media', '/api/font'].includes(url.pathname)) return takeFile(url, req, res);
   const fn = API[`${req.method} ${url.pathname.slice(5)}`];

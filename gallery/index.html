@@ -44,12 +44,16 @@
       <section id="grid" aria-label="Reels"></section>
     </main>
     <template
-      ><button class="tile">
-        <span class="frame"
-          ><video playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video
-          ><span class="play" aria-hidden="true"></span><small></small></span
-        ><strong></strong><span class="product"></span></button
-    ></template>
+      ><article class="card">
+        <button class="tile" type="button">
+          <span class="frame"
+            ><video playsinline muted preload="none" tabindex="-1" aria-hidden="true"></video
+            ><span class="play" aria-hidden="true"></span><small></small></span
+          ><strong></strong><span class="product"></span>
+        </button>
+        <a class="save" download>Download MP4</a>
+      </article></template
+    >
     <dialog aria-labelledby="title">
       <div class="viewer">
         <video controls playsinline></video><button class="close" aria-label="Close reel">×</button>
@@ -58,7 +62,11 @@
           <strong id="piece"></strong>
           <p id="caption"></p>
           <p id="error" role="status"></p>
-          <button id="share">Share reel</button><input hidden readonly aria-label="Reel link" /><span
+          <div class="actions">
+            <a id="download" download>Download MP4</a>
+            <button id="share" type="button">Share reel</button>
+          </div>
+          <input hidden readonly aria-label="Reel link" /><span
             role="status"
             id="feedback"
           ></span>
