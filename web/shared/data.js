@@ -6,7 +6,7 @@ export const inr = (n) => (typeof n === 'number' && Number.isFinite(n) ? '₹' +
 export const hasPrice = (p) => typeof p?.price === 'number' && p.price > 0;
 /** Its name, and its price when it has one. */
 export const priced = (p) => (hasPrice(p) ? `${p.name}, ${inr(p.price)}` : p.name);
-/** The pictures of designs to be, by slug: their own files instead of the site's. */
+/** The pictures of designs, by slug: their own files instead of /images/products/<slug>/ on the site. */
 const DESIGN = new Map();
 
 /** A stable number for a string, for choices that should not change between runs. */
@@ -49,7 +49,7 @@ export const photo = {
   product: (slug) => own(slug, 'product', `/w/images/products/${slug}/product.webp`),
   detail: (slug) => own(slug, 'detail', `/w/images/products/${slug}/detail.webp`),
   styled: (slug) => own(slug, 'styled', `/w/images/products/${slug}/styled.webp`),
-  thumb: (slug) => own(slug, 'product', `/w/images/products/${slug}/product-480.webp`),
+  thumb: (slug) => own(slug, 'thumb', `/w/images/products/${slug}/product-480.webp`),
   her: (slug) => (DESIGN.has(slug) ? DESIGN.get(slug).her[0] ?? null : `/w/images/model/on-her/${slug}.webp`),
   /** A design's own pictures of her wearing it. */
   hers: (slug) => DESIGN.get(slug)?.her ?? [],

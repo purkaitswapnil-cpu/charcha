@@ -13,6 +13,8 @@ const WORDS = [
   ['promise', /\bguarantee|\b100 ?%|money[- ]back|no\.? ?1\b|#1\b|cheapest|lowest price/i, 'Promise we can’t keep'],
 ];
 const LINK = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|in|org|net|io|shop|store|co)\b(?!\w)/i;
+/** Coverr's clips must be credited like this (lib/flow/coverr.mjs). */
+const CREDIT = 'Videos by Coverr (coverr.co)';
 const SHOP = /\b(shop|order|buy) (now|today|it|yours|here|the)\b|\border by\b|\badd to (bag|cart)\b|\bavailable now\b|\bshop (at|via)\b|\bDM (us )?to order\b|(?<!made )\bto order\b/i;
 const BIO = /link in (the |our )?bio/i;
 
@@ -32,7 +34,7 @@ export function check(text, where, ctx) {
   }
   if (where !== 'whatsapp') {
     const site = ctx.website?.replace(/^https?:\/\//, '');
-    const m = t.match(LINK);
+    const m = t.replaceAll(CREDIT, '').match(LINK);
     if (m && !(site && t.toLowerCase().includes(site.toLowerCase()))) add('link', 'No web address on Instagram yet');
     if (BIO.test(t) && !site) add('bio', 'No bio link yet');
   }

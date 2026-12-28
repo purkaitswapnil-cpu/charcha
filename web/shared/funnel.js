@@ -360,7 +360,7 @@ export function playStatus(play, d, ctx = {}) {
   if (play.needs?.includes('buyer')) needs.push('A real buyer’s photo and words, with her permission');
   if (play.needs?.includes('filmed')) needs.push('Filming on a phone, with real pieces');
   if (play.needs?.includes('layout')) needs.push('A new reel layout in Charcha');
-  if (play.needs?.includes('real') && !(d.forSale ?? []).some((p) => !p.design)) needs.push('Real pieces in the shop');
+  if (play.needs?.includes('real') && !(d.forSale ?? []).some((p) => !p.design || p.shop)) needs.push('Real pieces in the shop');
   if (/\{\{\s*(occasion|orderBy)/.test(JSON.stringify(play)) && !nextOccasion(d, ctx.today ?? iso(Date.now()))) needs.push('No occasion coming up');
   const slugs = suggestPieces(play, d, 0);
   const spec = specFor(play, slugs, d, ctx);

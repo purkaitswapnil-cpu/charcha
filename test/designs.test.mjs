@@ -9,7 +9,7 @@ import test from 'node:test';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'charcha-designs-'));
 process.env.CHARCHA_DATA = tmp;
 const designs = await import('../lib/designs.mjs');
-const { dummy } = await import('../lib/real.mjs');
+const { held } = await import('../lib/real.mjs');
 const nobg = await import('../lib/nobg.mjs');
 const { stamp } = await import('../lib/render.mjs');
 const { DEFAULTS, ideas } = await import('../lib/plan.mjs');
@@ -53,7 +53,7 @@ test('a folder becomes a piece with its own pictures; anything half-done or clas
   assert.equal(nobg.fileOf('/designs/../plan.json'), null);
 });
 
-test('in any format, no price is shown or asked for, and it is labelled and kept back', () => {
+test('in any format, no price is shown or asked for; it may go out, labelled as AI', () => {
   for (const f of FORMATS) for (const kind of f.kinds) {
     const params = Object.fromEntries(f.fields.filter((x) => x.type === 'piece').map((x) => [x.key, D.slug]));
     if (f.fields.some((x) => x.type === 'pieces')) params.slugs = [D.slug, 'amber-sandhya-hoops'];
@@ -63,7 +63,8 @@ test('in any format, no price is shown or asked for, and it is labelled and kept
     for (const line of all.split('\n')) if (line.includes(D.name)) assert.ok(!/₹/.test(line.split(D.name)[1]?.split('.')[0] ?? ''), `${f.id} ${kind}: ${line}`);
     if (spec.slugs.includes(D.slug)) {
       assert.equal(spec.ai, true, `${f.id} ${kind}`);
-      assert.equal(dummy(spec, {}), true);
+      // With a 3D stand-in beside it, it stays back.
+      assert.equal(held(spec, d), spec.slugs.includes('amber-sandhya-hoops'), `${f.id} ${kind}`);
     }
   }
   // Left to choose, Guess the price never picks one.
@@ -73,12 +74,13 @@ test('in any format, no price is shown or asked for, and it is labelled and kept
   }
 });
 
-test('even with real photos, a post still using a design’s made-up pictures stays back', () => {
+test('with real photos the AI label goes, unless a made-up picture is still in it', () => {
   const it = create({ id: 'm', date: '2026-12-10', time: '10:00', kind: 'post', formatId: 'macro', d, settings: DEFAULTS, params: { slug: D.slug } });
-  const spec = build(it, d, DEFAULTS);
-  assert.equal(dummy({ ...spec, ai: false }, { [D.slug]: [{ src: '/real/x/1.jpg' }] }), false);
+  const d2 = { ...d, real: { [D.slug]: [{ src: '/real/x/1.jpg' }] } }, spec = build(it, d2, DEFAULTS);
+  assert.deepEqual([spec.ai, held(spec, d2)], [false, false]);
   spec.doc.scenes[0].layers.push({ id: 'p', type: 'photo', src: photo.styled(D.slug), box: [0, 0, 10, 10] });
-  assert.equal(dummy({ ...spec, ai: false }, { [D.slug]: [{ src: '/real/x/1.jpg' }] }), true);
+  const mixed = build({ ...it, doc: spec.doc }, d2, DEFAULTS);
+  assert.deepEqual([mixed.ai, held(mixed, d2)], [true, false]);
 });
 
 test('a post that says “under ₹X” or asks for its price can’t carry a design', () => {
@@ -117,7 +119,11 @@ test('screenshots kept for reference are not AI, and still never go out', () => 
   const it = create({ id: 'r', date: '2026-12-10', time: '10:00', kind: 'post', formatId: 'macro', d, settings: DEFAULTS, params: { slug: 'seen-in-a-reel' } });
   const spec = build(it, d, DEFAULTS);
   assert.equal(spec.ai, false);
-  assert.equal(dummy(spec, {}), true);
+  assert.equal(held(spec, d), true);
+  // Not even as a picture in someone else’s post.
+  const other = build(create({ id: 'o', date: '2026-12-10', time: '10:00', kind: 'post', formatId: 'macro', d, settings: DEFAULTS, params: { slug: D.slug } }), d, DEFAULTS);
+  other.doc.scenes[0].layers.push({ id: 'p', type: 'photo', src: photo.product('seen-in-a-reel'), box: [0, 0, 10, 10] });
+  assert.equal(held(other, d), true);
   const her = create({ id: 'h', date: '2026-12-10', time: '10:00', kind: 'reel', formatId: 'her', d, settings: DEFAULTS, params: { slug: 'seen-in-a-reel' } });
   assert.equal(build(her, d, DEFAULTS).ai, true);
 });

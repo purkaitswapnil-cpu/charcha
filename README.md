@@ -23,7 +23,7 @@ New account first: **Month → Profile → Make the first nine**, and copy the b
 | Funnel | The marketing plan by stage, the posts for each (plays), comment words, profile, ads, and what Instagram research found |
 | Make | One post, reel or story from scratch, or from one of your own designs |
 | Studio | New photos of any piece from its 3D model (the first one takes about 15 seconds) |
-| Pieces | Drop real photos or clips on a piece. Until then it's a 3D placeholder |
+| Pieces | Drop real photos or clips on a piece. Until then posts use the site's AI pictures of it, with the AI label |
 | Ads | Three campaigns of five ads, three sizes each, with text and tagged links, as a ZIP. Click a picture to edit it |
 | Replies | Paste a DM, get an answer with true prices and dates. Red means you answer it yourself |
 | Setup | Orders open or closed, brand fonts and colours, how often to post, what's connected |
@@ -91,13 +91,13 @@ Or, if Google Drive for desktop is on the laptop, put its folder in `.env` as `D
 
 ## Real products
 
-The pieces on the site now are placeholders, so reels use their 3D models. When you have the real ones, open **Pieces** and drop photos (JPG, PNG, WebP) or clips (MP4, MOV) on each. Posts, stories, reels and ads switch to them; made files are made again.
+The pieces on the site now have AI pictures. Posts and reels use those, and Instagram shows its AI label on them. When you have the real ones, open **Pieces** and drop photos (JPG, PNG, WebP) or clips (MP4, MOV) on each. Posts, stories, reels and ads switch to them; made files are made again.
 
 **How to shoot:** any plain-ish ground works (white sheet, cloth, wood), phone above, whole piece in the frame with some room round it. Charcha cuts the piece out by itself (a ✓ on the photo) and lays it on any ground: light, dark, a photo or silk, in moving shots too. On a plain sheet its real shadow comes along; otherwise it gets a soft one. Nothing is redrawn. A photo where the piece is worn or is part of a scene is used whole (a !). Add one or two of those and a short clip as well: reels cut between them. New products appear once they're on the site (**Setup → Sync**), with their shop photo until you add your own.
 
-**Post now**, Autopilot and timed Telegram sends refuse anything with a placeholder, and anything with the model, who was photographed wearing placeholders.
+**Post now**, Autopilot, the server and timed Telegram sends refuse only what isn't yours or isn't a piece: reference screenshots, and old 3D stand-ins without real photos.
 
-**Designs to be:** a piece you plan to make goes in `data/designs/<slug>/`: a `design.json` shaped like a site product (no price yet) and its pictures, `product.jpg` at least, then `detail.jpg`, `styled.jpg`, `her-1.jpg` and any others. It shows within a minute, marked **Design**, with those pictures. It has no price, so it never appears in Guess the price or "under ₹" posts. Anything with one is marked **AI label** and stays back like a placeholder. Screenshots kept for reference instead: add `"pictures": "reference"` to design.json; it's marked **Reference**, with no AI label, and still stays back. Designs never go on the site.
+**Designs to be:** a piece you plan to make goes in `data/designs/<slug>/`: a `design.json` shaped like a site product (no price yet) and its pictures, `product.jpg` at least, then `detail.jpg`, `styled.jpg`, `her-1.jpg` and any others. It shows within a minute, marked **Design**, with those pictures. It has no price, so it never appears in Guess the price or "under ₹" posts. Anything with one is marked **AI label** and can be posted once you approve it. Screenshots kept for reference instead: add `"pictures": "reference"` to design.json; it's marked **Reference**, and is never posted. Designs never go on the site.
 
 ## New designs
 
@@ -106,6 +106,34 @@ The pieces on the site now are placeholders, so reels use their 3D models. When 
 ## Online
 
 A copy to look at from the phone: https://charcha.129-225-106-30.sslip.io, behind your password. It shows what the laptop made (posts, reels, pieces, new designs); making and changing stay on the laptop. Refresh it with `bash ~/personal/Tools/deploy-charcha.sh`; `deploy-charcha.sh link` gives a one-time link to set or reset the password.
+
+## Instagram, by itself, at 7:00 and 7:30
+
+A reel at 7:00 pm and a post at 7:30 pm, every day, from the Oracle server. The laptop can be shut. **Only what you approved goes out.**
+
+**Once**
+
+1. Instagram app: **Settings → Account type and tools → Switch to professional account**.
+2. [developers.facebook.com](https://developers.facebook.com): create an app, **API setup with Instagram login**, add the account, **Generate token** (as for SwingX, but with Winniee's account).
+3. Double-click **Instagram.cmd**. It installs the poster on the server, asks for the token (nothing shows while you paste), says whose account it is, and gives a link to choose the phone page's password.
+4. Close Charcha and open it again. Setup now says 7 reels at 7:00 pm and 7 posts at 7:30 pm; change them there.
+
+**Every few days:** open Charcha, approve, and wait until **Today** says you can close the laptop. It hands over two weeks at most.
+
+**Reels you already made**, in Flow Studio or in Charcha, go to the phone page by themselves while Charcha is open (30 at a time). Each takes the next evening that has no reel, after your **Approve**. Ones you rejected, skipped or posted already are left out. One you approved in Charcha for a day to come goes out on that day.
+
+**A reel from the website:** upload it in the site editor (a **Videos** section). Within minutes of the site updating, Telegram says it's there. Open the phone page (https://post.129-225-106-30.sslip.io), change the words if you like, **Approve**. It takes the next evening that has no reel yet.
+
+| It says | Do |
+| --- | --- |
+| Won’t post: needs real photos | It's someone else's picture (a reference screenshot) or an old 3D stand-in. Add real photos in **Pieces** |
+| Not on the server | The laptop couldn't reach it; it tries again every minute |
+| Nothing approved for tomorrow (Telegram, 5 pm) | Approve something |
+| It didn’t go out (Telegram) | The reason is there. Phone page → **Try again**, or give it another time |
+
+`Instagram.cmd status`, `pause`, `resume`, `logs`; `key` for a new Instagram key, `password` for a new phone password. The phone page has **Pause** too. Trending songs can't be added this way: the sound has to be in the video.
+
+How it works: `lib/poster/core.mjs`. Don't also put Instagram keys on the website's GitHub (its *Instagram daily* job posts without asking).
 
 ## What it won't let out
 

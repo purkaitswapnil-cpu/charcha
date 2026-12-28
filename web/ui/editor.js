@@ -10,7 +10,14 @@ import { panel } from './panels.js';
 
 export const KIND = { post: 'Post', reel: 'Reel', story: 'Story' };
 const sheet = () => document.getElementById('sheet');
-export const statusChip = (it) => (it.problems.some((p) => p.stop) ? h('span', { class: 'chip bad' }, 'Check') : it.status === 'posted' ? h('span', { class: 'chip dark' }, 'Posted') : it.status === 'approved' ? h('span', { class: 'chip ok' }, 'Approved') : it.status === 'skipped' ? h('span', { class: 'chip' }, 'Skipped') : null);
+export const statusChip = (it) => (it.problems.some((p) => p.stop) ? h('span', { class: 'chip bad' }, 'Check') : it.status === 'posted' ? h('span', { class: 'chip dark' }, 'Posted') : it.status === 'approved' ? approvedChip(it) : it.status === 'skipped' ? h('span', { class: 'chip' }, 'Skipped') : null);
+/** With the server connected, whether an approved reel or post will really go out. */
+function approvedChip(it) {
+  if (!app.state.on.server || it.kind === 'story') return h('span', { class: 'chip ok' }, 'Approved');
+  if (it.server) return h('span', { class: 'chip ok' }, 'On the server');
+  if (it.held) return h('span', { class: 'chip bad', title: 'Add real photos of the piece in Pieces' }, 'Won’t post: needs real photos');
+  return h('span', { class: 'chip' }, app.state.on.server.error ? 'Not on the server' : 'Going to the server');
+}
 export const when = (it) => `${weekdayName(it.date)} ${dayMonth(it.date)}, ${it.time}`;
 
 /** A phone hand-off: a QR code for the same Wi-Fi, or Telegram when it's connected. */
@@ -613,7 +620,7 @@ function paintTop() {
     ...(E.ad ? [] : [reel() ? btn(E.making ? 'Making…' : E.it.ready && !E.dirty ? 'Made' : 'Make', 'spark', async () => { E.making = true; paintTop(); await saveNow(); const r = await tryIt(() => post('make', { id: E.id })); if (E) { E.making = false; if (r) E.it = r; paintTop(); if (r) watch(); } }, '', { disabled: E.making || bad }) : null,
     btn('', 'down', async (e) => { const el = e.currentTarget; await saveNow(); await tryIt(async () => { toast('Making it…'); save(await post('zip', { ids: [E.id] })); }, el); }, '', { name: 'Save file' }),
     btn('', 'phone', async (e) => { const el = e.currentTarget; await saveNow(); toPhone([E.id], el); }, '', { name: 'Phone', disabled: bad }),
-    on.publish && E.it.status !== 'posted' ? btn('Post now', 'send', async (e) => { const el = e.currentTarget; await saveNow(); if (confirm('Post this to Instagram now?')) { const r = await tryIt(() => post('publish', { id: E.id }), el); if (r) { E.it = r; toast('Posted'); paintAll(); } } }, '', { disabled: bad || E.it.dummy, title: E.it.dummy ? 'Placeholder pieces can’t be posted' : null }) : null,
+    on.publish && E.it.status !== 'posted' ? btn('Post now', 'send', async (e) => { const el = e.currentTarget; await saveNow(); if (confirm('Post this to Instagram now?')) { const r = await tryIt(() => post('publish', { id: E.id }), el); if (r) { E.it = r; toast('Posted'); paintAll(); } } }, '', { disabled: bad || E.it.held, title: E.it.held ? 'It needs real photos of the piece first' : null }) : null,
     E.it.status === 'posted' ? btn('Not posted', null, () => status('approved')) : btn('Posted', null, () => status('posted'), '', { title: 'I posted it myself' }),
     E.it.status === 'posted' ? null : btn(E.it.status === 'approved' ? 'Approved' : 'Approve', 'check', () => status(E.it.status === 'approved' ? 'idea' : 'approved'), 'go', { disabled: bad && E.it.status !== 'approved' })]),
   ].filter(Boolean));

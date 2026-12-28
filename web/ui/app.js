@@ -60,11 +60,15 @@ function today() {
   const days = range(t, 7).filter((day) => items.some((i) => i.date === day && i.status !== 'skipped'));
   const week = items.filter((i) => i.date >= t && i.date <= addDays(t, 6) && i.status !== 'posted' && i.status !== 'skipped' && good(i));
   const left = week.filter((i) => !i.ready);
+  // Is it safe to shut the laptop?
+  const sv = app.state.on.server, going = items.filter((i) => i.status === 'approved' && i.kind !== 'story' && i.date >= t && !i.held && good(i)), waiting = sv ? going.filter((i) => i.date <= addDays(t, 13) && !i.server) : [];
+  const line = !sv ? null : sv.error ? h('p', { class: 'chip bad' }, `${sv.error}. Trying again every minute.`) : waiting.length ? h('p', { class: 'soft' }, `Sending ${waiting.length} to the server. Keep the laptop open.`) : sv.to ? h('p', { class: 'soft' }, `Approved posts are on the server up to ${dayMonth(sv.to)}. You can close the laptop.`) : null;
   return [
     top(`${weekdayName(t, 'long')}, ${dayMonth(t)}`,
-      week.some((i) => i.dummy) ? btn('Placeholder pieces', 'pieces', () => app.go('pieces')) : null,
+      week.some((i) => i.held) ? btn('Need real photos', 'pieces', () => app.go('pieces')) : null,
       left.length ? btn(`Make the week · ${left.length}`, 'spark', () => { post('make-week'); toast('Making the week…'); }) : null,
       week.some((i) => i.status === 'idea') ? btn('Approve the week', 'check', (e) => tryIt(async () => { for (const i of week.filter((x) => x.status === 'idea')) await post('item', { id: i.id, patch: { status: 'approved' } }); }, e.currentTarget), 'go') : null),
+    line,
     ...days.map((day) => h('section', { style: 'margin-bottom:34px' }, h('h2', { style: 'margin-bottom:12px' }, day === t ? 'Today' : day === addDays(t, 1) ? 'Tomorrow' : `${weekdayName(day, 'long')} ${dayMonth(day)}`), h('div', { class: 'today' }, items.filter((i) => i.date === day && i.status !== 'skipped').map(card)))),
   ];
 }
@@ -278,7 +282,7 @@ function setup() {
         h('label', { class: 'f' }, 'Instagram name', h('input', { type: 'text', value: s.handle, onchange: (e) => set({ handle: e.target.value.trim().replace(/^@/, '') }) })),
         h('label', { class: 'f' }, 'Domain', h('input', { type: 'text', value: s.website, placeholder: 'None yet', onchange: (e) => set({ website: e.target.value.trim() }) }))),
       h('div', { class: 'card' }, h('h2', {}, 'Posting'),
-        seg([['plan', 'Plan'], ['approve', 'Approve'], ['auto', 'Autopilot']], s.mode, (v) => set({ mode: v })),
+        seg([['plan', 'Plan'], ['approve', 'Approve'], ...(on.server && s.mode !== 'auto' ? [] : [['auto', 'Autopilot']])], s.mode, (v) => set({ mode: v })),
         h('div', { class: 'line' }, 'Pause', toggle(s.paused, (v) => set({ paused: v }), 'Pause')),
         ...['reel', 'post', 'story'].map((k) => h('div', { class: 'line' }, h('span', { style: 'flex:1' }, `${{ reel: 'Reels', post: 'Posts', story: 'Stories' }[k]} a week`), num(k), time(k))),
         h('div', { class: 'line' }, 'Hinglish', toggle(s.hinglish, (v) => set({ hinglish: v }), 'Hinglish'))),
@@ -289,9 +293,12 @@ function setup() {
         on.drive.connected ? h('div', { class: 'line' }, h('span', { class: 'dot on' }), h('div', { style: 'flex:1' }, on.drive.folder ? on.drive.folder : 'Connected', h('div', { class: 'soft' }, `${on.drive.kept} kept`))) : h('div', { class: 'line' }, h('span', { class: 'dot' }), h('div', { style: 'flex:1' }, 'Not connected', on.drive.keys ? null : h('code', {}, 'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET'))),
         on.drive.connected ? [h('div', { class: 'line' }, 'Keep what’s made', toggle(s.drive, (v) => set({ drive: v }), 'Keep what’s made')), h('div', { class: 'row' }, btn('Keep everything', 'down', (e) => tryIt(async () => { toast('Keeping…'); const r = await post('drive-all'); toast(`${r.kept} kept`); await app.refresh(); }, e.currentTarget), 'go'), on.drive.link ? h('a', { class: 'btn', href: on.drive.link, target: '_blank', rel: 'noreferrer' }, 'Open') : null, on.drive.folder ? null : btn('Disconnect', 'x', () => confirm('Disconnect Google Drive? What’s there stays there.') && tryIt(async () => { await post('drive-off'); await app.refresh(); })))]
           : on.drive.keys ? btn('Connect', 'link', (e) => tryIt(async () => { const r = await post('drive-connect'); open(r.url, '_blank', 'noreferrer'); }, e.currentTarget), 'go') : h('span', { class: 'soft' }, 'Keys go in .env. How: README, Google Drive')),
+      on.server ? h('div', { class: 'card' }, h('h2', {}, 'Instagram'),
+        h('div', { class: 'line' }, h('span', { class: `dot ${on.server.error ? '' : 'on'}` }), h('div', { style: 'flex:1' }, on.server.error ?? (on.server.account ? `Posting to @${on.server.account}` : 'Connecting…'), on.server.paused ? h('div', { class: 'soft' }, 'Paused on the server') : on.server.to ? h('div', { class: 'soft' }, `Has approved posts up to ${dayMonth(on.server.to)}`) : null, on.server.reels.error ? h('div', { class: 'soft' }, `Finished reels: ${on.server.reels.error}`) : on.server.reels.waiting ? h('div', { class: 'soft' }, `${on.server.reels.waiting} finished ${on.server.reels.waiting === 1 ? 'reel waits' : 'reels wait'} for your yes on the phone page`) : null)),
+        h('div', { class: 'row' }, btn('Send now', 'sync', (e) => tryIt(async () => { await post('hand-over'); toast('The server has it all'); await app.refresh(); }, e.currentTarget)), on.server.reels.page ? h('a', { class: 'btn', href: on.server.reels.page, target: '_blank', rel: 'noreferrer' }, 'Phone page') : null)) : null,
       h('div', { class: 'card con' }, h('h2', {}, 'Connections'),
         con('Winniee site', on.winniee, 'WINNIEE_DIR'), con('Pictures', on.draw, 'Playwright in the site’s node_modules'), con('Reels', on.video, 'pip install imageio-ffmpeg'), con('Music', on.music, 'SOUNDFONT'),
-        con('Instagram', on.instagram, 'IG_ACCESS_TOKEN'), con('Public pictures', on.host, 'PAGES_DIR, PAGES_URL'), con('Telegram', on.telegram, 'TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID'), h('span', { class: 'soft' }, 'Keys go in .env'))),
+        ...(on.server ? [] : [con('Instagram', on.instagram, 'Run Instagram.cmd')]), con('Telegram', on.telegram, 'TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID'), h('span', { class: 'soft' }, 'Keys go in .env'))),
   ];
 }
 

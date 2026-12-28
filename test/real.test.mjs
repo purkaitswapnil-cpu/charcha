@@ -53,12 +53,12 @@ test('what can’t be read is refused and leaves nothing behind', async () => {
 test('every reel, post and story with a stand-in counts as one', () => {
   for (const f of FORMATS) for (const kind of f.kinds) {
     const spec = make(f.id, kind);
-    if (spec.slugs.length) assert.equal(real.dummy(spec, {}), true, `${f.id} ${kind}`);
+    if (spec.slugs.length) assert.equal(real.held(spec, { ...d, real: {} }), true, `${f.id} ${kind}`);
   }
   const all = Object.fromEntries(d.products.map((p) => [p.slug, [{ src: '/real/x/1.jpg' }]]));
-  assert.equal(real.dummy(make('macro', 'reel'), all), false);
+  assert.equal(real.held(make('macro', 'reel'), { ...d, real: all }), false);
   // The model was photographed wearing stand-ins.
-  assert.equal(real.dummy(make('her', 'post'), all), true);
+  assert.equal(real.held(make('her', 'post'), { ...d, real: all }), true);
 });
 
 test('adding a real photo means the files are made again', () => {

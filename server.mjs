@@ -9,12 +9,14 @@ import { spawn } from 'node:child_process';
 import { DATA, OUT, PORT, WEB, WINNIEE, borrow, ffmpeg, hasWinniee, soundfont } from './lib/paths.mjs';
 import { load, save } from './lib/store.mjs';
 import { sync } from './lib/sync.mjs';
-import { DEFAULTS, STYLE_IDS, fill, ideas, opening, problems, restyle } from './lib/plan.mjs';
+import { DEFAULTS, EVENINGS, STYLE_IDS, fill, ideas, opening, problems, restyle, toTimes } from './lib/plan.mjs';
 import { style as design } from './web/shared/styles.js';
 import * as render from './lib/render.mjs';
 import * as ads from './lib/ads.mjs';
 import * as phone from './lib/phone.mjs';
 import * as ig from './lib/instagram.mjs';
+import * as finished from './lib/finished.mjs';
+import * as outbox from './lib/outbox.mjs';
 import { reply } from './lib/replies.mjs';
 import { zip } from './lib/zip.mjs';
 import * as real from './lib/real.mjs';
@@ -69,7 +71,7 @@ const busy = new Map();
 
 const view = (it, s) => {
   const spec = build(it, d, s);
-  return { ...it, look: it.doc?.style?.look ?? it.look ?? null, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), dummy: real.dummy(spec, d.real), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null };
+  return { ...it, look: it.doc?.style?.look ?? it.look ?? null, name: format(it.format).name, pillar: format(it.format).pillar, title: spec.texts.title ?? spec.texts.one ?? format(it.format).name, caption: spec.caption, ownCaption: Boolean(it.caption), textKeys: spec.texts, ai: spec.ai, sticker: spec.sticker, slugs: spec.slugs, problems: problems(it, d, s, prices), held: real.held(spec, d), ready: render.isMade(it, d, s), making: busy.get(it.id) ?? null, server: served.has(it.id) };
 };
 function state() {
   const s = settings();
@@ -78,7 +80,8 @@ function state() {
     brand: d.brand, days: d.days.filter((x) => x.date >= today()).slice(0, 4),
     on: {
       winniee: hasWinniee(), draw: Boolean(borrow('playwright')), video: Boolean(ffmpeg()), music: Boolean(soundfont()),
-      instagram: ig.hasToken(), host: ig.hasHost(), publish: ig.canPublish(), telegram: phone.hasTelegram(), drive: drive.status(),
+      instagram: ig.hasToken(), host: ig.hasHost(), publish: ig.canPublish() && !posts(), telegram: phone.hasTelegram(), drive: drive.status(),
+      server: posts() ? { account: handed.account, at: handed.at, error: handed.error, paused: handed.paused, to: [...served.values()].sort().at(-1) ?? null, reels: { waiting: shown.waiting, page: shown.page, error: shown.error, busy: shown.busy } } : null,
     },
     synced: d.at,
   };
@@ -96,9 +99,10 @@ async function cutNow(src) {
 /** Everything a document shows without its background, before it's drawn. */
 const ensure = (doc) => Promise.all(pictures(doc, d).map(cutNow));
 const cutsNow = () => nobg.all(nobg.made(), d);
-/** The shop's own pictures of the pieces, one by one, while nothing else is going on. */
+/** The shop's own pictures of the pieces, one by one, while nothing else is going on. Of the site's thousands of designs, only the planned ones. */
 async function readyCuts() {
-  for (const p of d.live) if (!d.real?.[p.slug]?.length) await cutNow(photo.product(p.slug));
+  const planned = new Set(items.filter((x) => x.date >= today()).flatMap((x) => { try { return build(x, d, settings()).slugs; } catch { return []; } }));
+  for (const p of d.live) if (!d.real?.[p.slug]?.length && (planned.has(p.slug) || !p.shop)) await cutNow(photo.product(p.slug));
 }
 
 /* ------------------------------ making ------------------------------ */
@@ -159,7 +163,9 @@ async function publish(id) {
   if (it.status === 'posted') throw new Error('Already posted');
   const bad = stops(problems(it, d, s, prices));
   if (bad.length) throw new Error(bad[0].say);
-  if (real.dummy(build(it, d, s), d.real)) throw new Error('Placeholder pieces can’t be posted');
+  if (real.held(build(it, d, s), d)) throw new Error('It needs real photos of the piece first');
+  // One place posts, so nothing goes out twice.
+  if (posts() && it.kind !== 'story') throw new Error('The server posts to Instagram. Approve it and it goes out at its time');
   if (!ig.canPublish()) throw new Error('Instagram isn’t connected');
   await make(id);
   const files = it.made.files;
@@ -184,15 +190,19 @@ function designsNow() {
 /** Every minute: publish (autopilot) or send to the phone what is due. Anything over three hours late waits for the owner. */
 async function tick() {
   designsNow();
+  handOver();
+  offerReels();
   const s = settings();
   if (s.paused || s.mode === 'plan') return;
   for (const it of items) {
     if (it.date !== today() || it.status === 'posted' || it.status === 'skipped' || it.sent || it.tried) continue;
+    // Reels and posts go out from the server.
+    if (posts() && it.kind !== 'story') continue;
     const late = minutesNow() - toMinutes(it.time);
     if (late < 0 || late > LATE) continue;
     // Autopilot posts ideas too; otherwise only what the owner approved.
     if (s.mode !== 'auto' && it.status !== 'approved') continue;
-    if (stops(problems(it, d, s, prices)).length || real.dummy(build(it, d, s), d.real)) continue;
+    if (stops(problems(it, d, s, prices)).length || real.held(build(it, d, s), d)) continue;
     try {
       if (s.mode === 'auto' && ig.canPublish()) await publish(it.id);
       else if (phone.hasTelegram()) {
@@ -206,6 +216,90 @@ async function tick() {
       tell({ type: 'state' });
     }
   }
+}
+
+/* ------------------------------ the server that posts ------------------------------ */
+
+const posts = () => outbox.on() && !online.ON;
+/** What the server has, by id: the day it goes out. */
+const served = new Map();
+const handed = { account: null, at: null, error: null, paused: false, sig: '', busy: false, again: false };
+let soonHand;
+/** After a change: a moment later, so approving a week is one hand-over. */
+const handSoon = () => { if (!posts()) return; clearTimeout(soonHand); soonHand = setTimeout(handOver, 1500); };
+
+/** Keeps the server's list the same as what is approved here: reels and posts for the next two weeks. Then notes what went out. */
+async function handOver() {
+  if (!posts()) return;
+  if (handed.busy) { handed.again = true; return; }
+  handed.busy = true;
+  try {
+    const s = settings(), to = addDays(today(), outbox.AHEAD - 1), now = minutesNow(), list = [];
+    const due = s.paused || s.mode === 'plan' ? [] : items.filter((it) => it.kind !== 'story' && it.status === 'approved' && it.date >= today() && it.date <= to && !(it.date === today() && now - toMinutes(it.time) > LATE));
+    for (const it of due) {
+      if (stops(problems(it, d, s, prices)).length || real.held(build(it, d, s), d)) continue;
+      try { await make(it.id); } catch { continue; }
+      // It may have been changed while its files were made.
+      if (it.status === 'approved' && render.isMade(it, d, s)) list.push(outbox.parcel(it, build(it, d, s), render.dirOf(it)));
+    }
+    const about = { daily: Object.fromEntries(['reel', 'post'].filter((k) => s.perWeek[k] >= 7).map((k) => [k, s.times[k]])), orders: s.orders, website: s.website || d.brand.website || '' };
+    const sig = JSON.stringify([about, list.map((x) => [x.id, x.date, x.time, x.stamp])]);
+    // Nothing new: only ask what went out, every five minutes.
+    if (sig === handed.sig && !handed.error && Date.now() - Date.parse(handed.at) < 5 * 60e3) return;
+    const r = await outbox.hand(list, about);
+    served.clear();
+    for (const x of list) served.set(x.id, x.date);
+    Object.assign(handed, { account: r.account, paused: r.paused, at: new Date().toISOString(), error: null, sig });
+    for (const [id, x] of Object.entries(r.items)) {
+      const it = items.find((q) => q.id === id);
+      if (!it || it.status === 'posted') continue;
+      if (x.is === 'posted') { Object.assign(it, { status: 'posted', posted: { at: x.at, by: 'api', id: x.post, permalink: x.permalink } }); delete it.error; served.delete(id); }
+      else if (x.error && it.status === 'approved' && list.some((q) => q.id === id && q.stamp === x.stamp)) it.error = x.error;
+      else if (it.error && served.has(id)) delete it.error;
+    }
+    keep();
+  } catch (e) {
+    handed.error = e.message;
+    console.error('[server]', e.message);
+  } finally {
+    handed.busy = false;
+    tell({ type: 'state' });
+    if (handed.again) { handed.again = false; handSoon(); }
+  }
+}
+/** Finished reels that aren't on Instagram go to the phone page, for a yes there: Flow Studio's and Charcha's own. */
+const shown = { waiting: 0, coming: 0, page: null, error: null, sig: '', at: 0, busy: false };
+async function offerReels() {
+  if (!posts() || shown.busy) return;
+  shown.busy = true;
+  try {
+    const s = settings(), flow = finished.flowReels();
+    const mine = finished.planReels(items, {
+      coming: (it) => it.date > today() || (it.date === today() && minutesNow() - toMinutes(it.time) <= LATE), dirOf: render.dirOf,
+      look: (it) => { const spec = build(it, d, s); return { spec, fresh: render.isMade(it, d, s), held: real.held(spec, d) }; },
+    });
+    const reels = [...flow.reels, ...mine.reels], over = [...flow.over, ...mine.over];
+    const sig = JSON.stringify([reels.map((x) => [x.id, x.ver, x.caption]), over]);
+    if (sig === shown.sig && !shown.error && !shown.coming && Date.now() - shown.at < 5 * 60e3) return;
+    if (!reels.length && !over.length) return;
+    const r = await outbox.offer(reels, over);
+    for (const [id, x] of Object.entries(r.items)) if (x.is === 'posted' && reels.some((q) => q.id === id)) finished.posted(id, x);
+    Object.assign(shown, { waiting: r.waiting, coming: r.need.length, page: r.page, error: null, sig, at: Date.now() });
+  } catch (e) {
+    shown.error = e.message;
+    console.error('[reels]', e.message);
+  } finally {
+    shown.busy = false;
+    tell({ type: 'state' });
+  }
+}
+/** Once, when the server is first connected: the times and days the owner asked for. */
+function evenings() {
+  const s = load('settings', {});
+  if (!posts() || s.evenings) return;
+  save('settings', { ...s, evenings: true, perWeek: { ...settings().perWeek, ...EVENINGS.perWeek }, times: { ...settings().times, ...EVENINGS.times } });
+  toTimes(items, { from: today(), times: EVENINGS.times });
+  keep();
 }
 async function sendTelegram(it) {
   const spec = build(it, d, settings());
@@ -284,7 +378,11 @@ const API = {
     if (allowed.mode === 'auto' && !ig.canPublish()) throw new Error('Connect Instagram first');
     if (allowed.look) allowed.look = cleanLook(allowed.look);
     if (allowed.designs) allowed.designs = { on: allowed.designs.on !== false, skip: (allowed.designs.skip ?? []).filter((x) => STYLE_IDS.includes(x)), tone: allowed.designs.tone === 'brand' ? 'brand' : 'own' };
+    // What is planned at the old time moves to the new one.
+    const was = settings().times;
     save('settings', { ...old, ...allowed });
+    if (allowed.times && posts() && toTimes(items, { from: today(), times: settings().times, only: was })) keep();
+    handSoon();
     if (allowed.look) d.look = allowed.look;
     tell({ type: 'state' });
     return settings();
@@ -430,6 +528,7 @@ const API = {
     if (it.status !== 'posted') delete it.posted;
     if ('status' in (b.patch ?? {}) || 'time' in (b.patch ?? {}) || 'date' in (b.patch ?? {})) { delete it.tried; delete it.error; }
     keep();
+    handSoon();
     tell({ type: 'state' });
     return view(it, settings());
   },
@@ -438,10 +537,12 @@ const API = {
     items = items.filter((x) => x !== it);
     keep();
     fs.rmSync(render.dirOf(it), { recursive: true, force: true });
+    handSoon();
     tell({ type: 'state' });
     return {};
   },
   'POST make': async (b) => view(await make(b.id), settings()),
+  'POST hand-over': async () => { handed.sig = ''; await handOver(); if (handed.error) throw new Error(handed.error); return {}; },
   'POST make-week': () => { makeWeek(); return {}; },
   'POST publish': async (b) => view(await publish(b.id), settings()),
   'POST phone': async (b) => {
@@ -706,5 +807,8 @@ server.listen(PORT, '127.0.0.1', () => {
 });
 // Online nothing is cut, made, published or sent: the laptop does that.
 if (!online.ON) setTimeout(() => readyCuts().catch((e) => console.error('[cut-outs]', e.message)), 4000).unref();
+evenings();
+handSoon();
+if (posts()) setTimeout(offerReels, 3000).unref();
 const timer = online.ON ? null : setInterval(() => tick().catch((e) => console.error('[tick]', e.message)), 60000);
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, async () => { clearInterval(timer); phone.closeHandoff(); engine.close(); await render.closeBrowser(); process.exit(0); });

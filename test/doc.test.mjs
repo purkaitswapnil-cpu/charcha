@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { index, inr } from '../web/shared/data.js';
+import { index, inr, photo } from '../web/shared/data.js';
 import { FORMATS, SIZES, build, create } from '../web/shared/formats.js';
 import { LAYOUTS, SAFE, bankLine, bind, clean, compile, convert, files, layoutScene, removeLayer, say, shown, swap, swapParams, usesModel, words } from '../web/shared/doc.js';
 import { DEFAULTS } from '../lib/plan.mjs';
-import { dummy } from '../lib/real.mjs';
+import { held } from '../lib/real.mjs';
 
 const d = index(JSON.parse(fs.readFileSync(new URL('../data/winniee.json', import.meta.url), 'utf8')));
 const item = (formatId, kind, n = 0, params = {}) => create({ id: `t${n}-${formatId}`, date: '2026-12-10', time: '10:00', kind, formatId, d, settings: DEFAULTS, params, pick: { date: '2026-12-10', day: d.days.find((x) => x.date === '2026-12-25') } });
@@ -80,6 +80,17 @@ test('a bank line shared by several pieces is still changed for a piece it isnâ€
   assert.equal(bankLine(d.hooks, 'Words of my own.', A, p), null);
 });
 
+test('a site piece with pictures of its own uses them, and they follow a swap', () => {
+  const mine = (slug, n) => ({ ...B, slug, name: slug, ear: null, worn: null, bounds: null, design: true, pictures: 'ai', pics: { product: `/w/images/designs/b01-${n}/product.webp`, thumb: `/w/images/designs/b01-${n}/product-480.webp`, detail: null, styled: null, her: [], more: [] } });
+  const d2 = index({ ...d, products: [...d.products, mine('fern-hoops', '0001'), mine('moss-drops', '0002')] });
+  assert.equal(photo.thumb('fern-hoops'), '/w/images/designs/b01-0001/product-480.webp');
+  assert.equal(photo.styled('fern-hoops'), '/w/images/designs/b01-0001/product.webp', 'no styled picture: its packshot');
+  const doc = build(create({ id: 't-own', date: '2026-12-10', time: '10:00', kind: 'post', formatId: 'macro', d: d2, settings: DEFAULTS, params: { slug: 'fern-hoops' }, pick: { date: '2026-12-10' } }), d2, DEFAULTS).doc;
+  const l = doc.scenes[0].layers.find((x) => x.type === 'piece');
+  Object.assign(l, { look: 'file', src: '/w/images/designs/b01-0001/product.webp' });
+  assert.equal(swap(doc, 0, 'moss-drops', d2).doc.scenes[0].layers.find((x) => x.id === l.id).src, '/w/images/designs/b01-0002/product.webp');
+});
+
 test('pictures of the old piece follow a swap', () => {
   const doc = docOf('macro', 'post', 0, { slug: A.slug });
   const l = doc.scenes[0].layers.find((x) => x.type === 'piece');
@@ -116,15 +127,15 @@ test('stand-ins are still stand-ins after any edit', () => {
   const doc = docOf('macro', 'post', 0, { slug: A.slug });
   const real = { [A.slug]: [{ src: '/real/x/1.jpg' }] };
   const spec = (x) => ({ doc: x, slugs: shown(x), ai: usesModel(x) });
-  assert.equal(dummy(spec(doc), {}), true);
-  assert.equal(dummy(spec(doc), real), false);
+  assert.equal(held(spec(doc), { ...d, real: {} }), true);
+  assert.equal(held(spec(doc), { ...d, real }), false);
   const shot = structuredClone(doc);
   shot.scenes[0].bg = { type: 'image', src: `/shots/${A.slug}-abc.jpg` };
-  assert.equal(dummy(spec(shot), real), true);
+  assert.equal(held(spec(shot), { ...d, real }), true);
   shot.scenes[0].bg.src = `/shots/${A.slug}-abc-real.jpg`;
-  assert.equal(dummy(spec(shot), real), false);
+  assert.equal(held(spec(shot), { ...d, real }), false);
   shot.scenes[0].bg.src = `/w/images/products/${A.slug}/styled.webp`;
-  assert.equal(dummy(spec(shot), real), true);
+  assert.equal(held(spec(shot), { ...d, real }), true);
   assert.deepEqual(files(shot).length, 1);
 });
 

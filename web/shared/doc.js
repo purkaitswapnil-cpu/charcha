@@ -453,11 +453,11 @@ export function swap(doc, i, slug, d, hook = () => null) {
   // Pictures of the old piece: the shop's own have a twin for the new one; a studio photo is to be taken again.
   if (was && slug !== was.slug) {
     for (const sc of out.scenes) for (const l of [...sc.layers, sc.bg]) {
-      if (!l?.src || !l.src.includes(`/${was.slug}`)) continue;
+      if (!l?.src || !(l.src.includes(`/${was.slug}`) || photo.all(was.slug).includes(l.src))) continue;
       const mine = l.type !== 'piece' || l.slot === i;
       if (!mine) continue;
       if (l.src.startsWith(`/shots/${was.slug}-`)) again.push({ scene: sc.id, layer: l.id ?? null, src: l.src });
-      else if (l.src.startsWith('/w/images/products/') || l.src.startsWith('/designs/')) { const k = ['product', 'detail', 'styled'].find((x) => photo[x](was.slug) === l.src) ?? (l.src.startsWith('/w/') ? l.src.split('/').pop().replace(/\.\w+$/, '') : 'product'); l.src = photo[k]?.(slug) ?? photo.product(slug); }
+      else if (l.src.startsWith('/w/images/products/') || l.src.startsWith('/w/images/designs/') || l.src.startsWith('/designs/')) { const k = ['product', 'detail', 'styled'].find((x) => photo[x](was.slug) === l.src) ?? (l.src.startsWith('/w/images/products/') ? l.src.split('/').pop().replace(/\.\w+$/, '') : 'product'); l.src = photo[k]?.(slug) ?? photo.product(slug); }
       else if (l.src.startsWith('/w/images/model/')) { const to = d.piece(slug); if (to?.ear || to?.worn) l.src = l.src.replace(was.slug, slug); else if (l.type === 'piece') { l.look = '3d'; l.move = 'sweep'; delete l.src; } } else if (l.type === 'piece') { l.look = '3d'; l.move = 'sweep'; delete l.src; }
     }
   }
@@ -520,9 +520,11 @@ export const alts = (doc, d) => doc.scenes.map((sc) => {
   const t = sc.layers.filter((l) => !l.hide && l.type === 'text' && l.id !== 'logo').map((l) => say(l.text, doc, d, l)).filter(Boolean).join(' ');
   return ps.length === 1 ? `${ps[0].name}: ${ps[0].short}${hasPrice(ps[0]) ? ` ${inr(ps[0].price)}.` : ''}` : t;
 });
-/** Does it show a design to be? Their pictures are made by AI. */
-/** Shows a design to be whose pictures are made up (AI), not reference screenshots. */
-export const showsDesign = (doc, d) => shown(doc).some((s) => d.piece(s)?.design && d.piece(s).pictures !== 'reference');
+/** Shows a design by its made-up pictures (AI), not by real photos of it, nor by reference screenshots. It then gets Instagram's AI label. */
+export const showsDesign = (doc, d) => {
+  const made = shown(doc).filter((s) => d.piece(s)?.design && d.piece(s).pictures !== 'reference');
+  return made.some((s) => !d.real?.[s]?.length || files(doc).some((f) => photo.all(s).includes(f) || (f.startsWith(`/shots/${s}-`) && !/-real\.jpg$/.test(f))));
+};
 export const usesModel = (doc) => doc.scenes.some((sc) => sc.layers.some((l) => l.type === 'piece' && l.look === 'her' && !l.hide) || sc.bg?.look === 'her');
 /** Pictures that are the owner's own files. */
 export const files = (doc) => doc.scenes.flatMap((sc) => [sc.bg?.src, ...sc.layers.map((l) => l.src)]).filter(Boolean);
