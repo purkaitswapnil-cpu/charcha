@@ -12,7 +12,7 @@ import { sshArgs } from '../../lib/outbox.mjs';
 
 const IP = process.env.ORACLE_IP || '129.225.106.30';
 export const HOST = process.env.POSTER_HOST || `post.${IP.replaceAll('.', '-')}.sslip.io`;
-const FEEDS = process.env.SITE_FEEDS || 'https://winnieeclub.pages.dev/feeds/reels.json,https://taarini.purkaitswapnil.workers.dev/feeds/reels.json,https://purkaitswapnil-cpu.github.io/feeds/reels.json';
+const FEEDS = process.env.SITE_FEEDS || 'https://taarini.purkaitswapnil.workers.dev/feeds/reels.json,https://purkaitswapnil-cpu.github.io/feeds/reels.json';
 /** Everything the server needs, and nothing else from this folder. */
 export const FILES = ['lib/instagram.mjs', 'lib/online.mjs', 'lib/paths.mjs', 'lib/poster/core.mjs', 'lib/poster/main.mjs', 'lib/poster/page.mjs', 'lib/poster/site.mjs', 'lib/poster/sync.mjs', 'web/shared/dates.js', 'web/shared/rules.js', 'ops/poster/service.sh', 'ops/poster/key.sh'];
 
